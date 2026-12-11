@@ -50,6 +50,14 @@ struct OrganizerView: View {
                         }
                     }
 
+                    if organizer.isPlanning {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            RobotSprite(theme: theme, mood: .eating, size: 34)
+                            Text("A IA está olhando dentro das fotos e PDFs…").font(.mono(11, .bold)).foregroundColor(theme.primary)
+                        }
+                    }
+
                     if organizer.mode == .subject {
                         HStack(spacing: 12) {
                             Button {

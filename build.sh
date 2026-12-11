@@ -16,7 +16,7 @@ mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 for ARCH in arm64 x86_64; do
   xcrun swiftc -O -parse-as-library \
     -target "${ARCH}-apple-macos13.0" \
-    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation \
+    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation -framework Vision -framework PDFKit -framework QuickLookThumbnailing -framework SceneKit -framework IOKit \
     Sources/*.swift \
     -o "$BUILD/$APP-$ARCH"
 done

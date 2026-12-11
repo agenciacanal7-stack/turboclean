@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum OrganizeMode: String, CaseIterable, Identifiable {
-    case type, date, subject
+    case type, date, subject, content
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum OrganizeMode: String, CaseIterable, Identifiable {
         case .type: return "Por tipo"
         case .date: return "Por data"
         case .subject: return "Por assunto"
+        case .content: return "Por conteúdo (IA)"
         }
     }
 
@@ -19,6 +20,7 @@ enum OrganizeMode: String, CaseIterable, Identifiable {
         case .type: return "Imagens, Vídeos, PDFs, Planilhas…"
         case .date: return "Uma pasta por ano e por mês"
         case .subject: return "Pelas palavras do nome do arquivo"
+        case .content: return "A IA olha dentro das fotos e PDFs"
         }
     }
 
@@ -27,6 +29,7 @@ enum OrganizeMode: String, CaseIterable, Identifiable {
         case .type: return "square.grid.2x2"
         case .date: return "calendar"
         case .subject: return "tag"
+        case .content: return "brain.head.profile"
         }
     }
 }
@@ -77,6 +80,8 @@ final class OrganizerStore: ObservableObject {
     @Published var plan: [PlannedMove] = []
     @Published var excluded: Set<String> = []
     @Published private(set) var isWorking = false
+    @Published private(set) var isPlanning = false
+    private var planToken = 0
     @Published var message: String?
     @Published var errorMessage: String?
     /// Por assunto: o que fazer com arquivos que não batem com nenhuma regra.
@@ -156,12 +161,30 @@ final class OrganizerStore: ObservableObject {
 
     func buildPlan() {
         guard let folder = folder else { plan = []; return }
-        plan = Self.computePlan(folder: folder, mode: mode, rules: rules, unmatchedToOthers: unmatchedToOthers, minAge: 0)
         excluded = []
+        if mode == .content {
+            // A IA leva alguns segundos: roda em segundo plano.
+            planToken += 1
+            let token = planToken
+            isPlanning = true
+            plan = []
+            let rules = self.rules, others = unmatchedToOthers
+            Task.detached(priority: .userInitiated) {
+                let result = OrganizerStore.computePlan(folder: folder, mode: .content, rules: rules, unmatchedToOthers: others, minAge: 0)
+                await MainActor.run {
+                    guard token == self.planToken else { return }
+                    self.plan = result
+                    self.isPlanning = false
+                }
+            }
+            return
+        }
+        isPlanning = false
+        plan = Self.computePlan(folder: folder, mode: mode, rules: rules, unmatchedToOthers: unmatchedToOthers, minAge: 0)
     }
 
     /// Arquivos soltos (só no primeiro nível) da pasta e para onde cada um vai.
-    static func computePlan(folder: URL, mode: OrganizeMode, rules: [SubjectRule], unmatchedToOthers: Bool, minAge: TimeInterval) -> [PlannedMove] {
+    nonisolated static func computePlan(folder: URL, mode: OrganizeMode, rules: [SubjectRule], unmatchedToOthers: Bool, minAge: TimeInterval) -> [PlannedMove] {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey, .isHiddenKey]
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
@@ -181,8 +204,10 @@ final class OrganizerStore: ObservableObject {
         return result.sorted { $0.source.lastPathComponent.localizedStandardCompare($1.source.lastPathComponent) == .orderedAscending }
     }
 
-    static func destinationFor(file: URL, date: Date, mode: OrganizeMode, rules: [SubjectRule], unmatchedToOthers: Bool) -> String? {
+    nonisolated static func destinationFor(file: URL, date: Date, mode: OrganizeMode, rules: [SubjectRule], unmatchedToOthers: Bool) -> String? {
         switch mode {
+        case .content:
+            return ContentAI.folder(for: file, rules: rules)
         case .type:
             return Self.typeFolder(for: file.pathExtension.lowercased())
         case .date:
@@ -269,7 +294,7 @@ final class OrganizerStore: ObservableObject {
 
     // MARK: - Regras de classificação
 
-    static func typeFolder(for ext: String) -> String {
+    nonisolated static func typeFolder(for ext: String) -> String {
         switch ext {
         case "jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff", "raw", "cr2", "nef", "arw", "dng", "svg", "ico":
             return "Imagens"
@@ -302,9 +327,9 @@ final class OrganizerStore: ObservableObject {
         }
     }
 
-    static let monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+    nonisolated static let monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
 
-    static func dateFolder(_ date: Date) -> String {
+    nonisolated static func dateFolder(_ date: Date) -> String {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: date)
         let year = c.year ?? 2000
         let month = c.month ?? 1
@@ -321,7 +346,7 @@ final class OrganizerStore: ObservableObject {
     }
 
     /// A palavra tem que aparecer inteira (evita "rg" casar com "carga").
-    static func matches(keyword: String, in name: String) -> Bool {
+    nonisolated static func matches(keyword: String, in name: String) -> Bool {
         var searchRange = name.startIndex..<name.endIndex
         while let range = name.range(of: keyword, range: searchRange) {
             let beforeOK = range.lowerBound == name.startIndex || !name[name.index(before: range.lowerBound)].isLetter
@@ -332,7 +357,7 @@ final class OrganizerStore: ObservableObject {
         return false
     }
 
-    static func sanitize(_ folder: String) -> String {
+    nonisolated static func sanitize(_ folder: String) -> String {
         folder
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
