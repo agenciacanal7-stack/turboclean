@@ -111,6 +111,7 @@ struct HistoryView: View {
 }
 
 struct SettingsView: View {
+    @AppStorage("watchdogEnabled") private var watchdogEnabled = true
     @EnvironmentObject var app: AppState
     @EnvironmentObject var background: BackgroundService
     @EnvironmentObject var achievements: AchievementStore
@@ -226,6 +227,14 @@ struct SettingsView: View {
 
                 section(theme, "PILOTO AUTOMÁTICO") {
                     HStack {
+                        Toggle(isOn: $watchdogEnabled) {
+                            Label("Vigia de travamento (avisa quando um app trava ou come memória)", systemImage: "exclamationmark.triangle.fill")
+                                .font(.mono(12)).foregroundColor(theme.text)
+                        }
+                        .toggleStyle(.switch)
+                        HelpButton(theme: theme, text: "Em segundo plano, o TurboClean confere a cada 6 segundos se algum app está usando o processador quase todo há mais de 1 minuto, ou se não para de crescer na memória. Aí aparece um aviso com o botão Fechar. Ele nunca fecha nada sozinho.")
+                    }
+                    HStack {
                         Toggle(isOn: $background.autoCleanEnabled) {
                             Label("Limpar sozinho quando o disco ficar cheio", systemImage: "bolt.badge.automatic.fill")
                                 .font(.mono(12)).foregroundColor(theme.text)
@@ -270,7 +279,7 @@ struct SettingsView: View {
                     .buttonStyle(NeonButtonStyle(color: theme.accent))
                 }
 
-                Text("TURBOCLEAN v2.0 • feito sob medida para o Micael")
+                Text("TURBOCLEAN v3.0 • feito sob medida para o Micael")
                     .font(.mono(9))
                     .foregroundColor(theme.dim)
             }

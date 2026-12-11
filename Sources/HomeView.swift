@@ -9,119 +9,175 @@ struct HomeView: View {
         cleaner.scannedVolumeID == app.selectedVolume?.id && !cleaner.isScanning ? cleaner.totalSize : nil
     }
 
+    @ObservedObject private var game = GameStore.shared
+
     var body: some View {
         let theme = app.theme
         let volume = app.selectedVolume
         let score = healthScore(volume: volume, junk: junk)
-        ZStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack {
-                        ScreenHeader(theme: theme, title: "Painel", subtitle: "Saúde do seu Mac em tempo real", symbol: "gauge.with.dots.needle.67percent")
-                        HelpButton(theme: theme, text: "Velocímetro: nota de 0 a 100 do Mac (espaço livre + lixo).\nHolograma: o disco. Roxo = arquivos e apps, rosa = lixo, o resto está livre.\nChefão do Lixo: a vida dele é o lixo encontrado. Limpe para derrotá-lo!\nTURBO: 1) analisa, 2) você revisa, 3) limpa.\nClique no robô para ganhar dicas.")
-                    }
-                    VolumePicker()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    ScreenHeader(theme: theme, title: "Central de Comando", subtitle: "Tudo do seu Mac num painel só", symbol: "gauge.with.dots.needle.67percent")
+                    HelpButton(theme: theme, text: "Velocímetro: nota de 0 a 100 do Mac (espaço livre + lixo).\nHolograma: o disco (passe o mouse para girar). Roxo = arquivos e apps, rosa = lixo.\nTURBO: analisa e você revisa antes de limpar.\nTURBO DE UM BOTÃO: limpeza segura + fecha apps pesados que você marcar.\nCOCKPIT: monitor em tela cheia.\nOs ícones grandes abrem cada ferramenta, separadas por assunto.\nClique no robô para ele falar.")
+                }
+                VolumePicker()
 
-                    HStack(alignment: .top, spacing: 20) {
-                        // Velocímetro
-                        VStack(spacing: 4) {
-                            SpeedometerGauge(theme: theme, value: score, label: healthLabel(score))
-                                .frame(width: 260, height: 220)
-                        }
-                        .padding(14)
+                // Painel principal: velocímetro, robô 3D e holograma (se reorganiza conforme o tamanho da janela)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16)], spacing: 16) {
+                    SpeedometerGauge(theme: theme, value: score, label: healthLabel(score))
+                        .frame(width: 250, height: 210)
                         .frame(maxWidth: .infinity)
+                        .padding(12)
                         .neonPanel(theme)
                         .help(junk == nil ? "Saúde do Mac. Faça uma análise para a nota ficar exata." : "Saúde do Mac: espaço livre + lixo encontrado.")
-
-                        // Holograma do disco
+                    VStack(spacing: 4) {
+                        Robot3DView(theme: theme, mood: robotMood)
+                            .frame(height: 190)
+                        Text(mascotMessage).font(.mono(10, .bold)).foregroundColor(theme.text).multilineTextAlignment(.center).lineLimit(2)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .neonPanel(theme, color: theme.accent)
+                    .help("Clique no robô!")
+                    if let volume = volume {
+                        let junkBytes = junk ?? 0
+                        let junkFraction = volume.total > 0 ? Double(junkBytes) / Double(volume.total) : 0
                         VStack(spacing: 6) {
-                            if let volume = volume {
-                                let junkBytes = junk ?? 0
-                                let usedFraction = 1 - volume.freeFraction
-                                let junkFraction = volume.total > 0 ? Double(junkBytes) / Double(volume.total) : 0
-                                HologramDisk(theme: theme, usedFraction: usedFraction, junkFraction: junkFraction, size: 190)
-                                HStack(spacing: 16) {
-                                    chip(theme.primary, "circle.fill", formatBytes(volume.free), "Livre")
-                                    chip(theme.secondary, "trash.circle.fill", junk == nil ? "?" : formatBytes(junkBytes), "Lixo")
-                                    chip(theme.accent, "internaldrive.fill", formatBytes(max(0, volume.used - junkBytes)), "Arquivos e apps")
-                                }
+                            InteractiveHologram(theme: theme, usedFraction: 1 - volume.freeFraction, junkFraction: junkFraction, size: 180)
+                            HStack(spacing: 16) {
+                                chip(theme.primary, "circle.fill", formatBytes(volume.free), "Livre")
+                                chip(theme.secondary, "trash.circle.fill", junk == nil ? "?" : formatBytes(junkBytes), "Lixo")
+                                chip(theme.accent, "internaldrive.fill", formatBytes(max(0, volume.used - junkBytes)), "Arquivos e apps")
                             }
                         }
-                        .padding(14)
+                        .padding(12)
                         .frame(maxWidth: .infinity)
                         .neonPanel(theme, color: theme.secondary)
                     }
+                }
 
-                    // Chefão + TURBO + robô
-                    HStack(spacing: 18) {
-                        BossView(theme: theme, junk: junk)
-                            .frame(maxWidth: .infinity)
-                        Button {
-                            SoundFX.shared.play(.turbo)
-                            app.section = .clean
-                            cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "bolt.fill")
-                                Text("TURBO")
-                            }
-                            .frame(minWidth: 180)
-                        }
-                        .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true, big: true))
-                        .disabled(cleaner.isBusy)
-                        .help("Analisa o disco escolhido. Você revisa antes de apagar.")
+                // Botões grandes de ação
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                    bigAction(theme, "TURBO", "Analisar e limpar", "bolt.fill", theme.secondary) {
+                        SoundFX.shared.play(.turbo)
+                        app.section = .clean
+                        cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                     }
-                    .padding(18)
-                    .neonPanel(theme, color: theme.danger)
-
-                    MascotView(theme: theme, mood: mood, message: mascotMessage)
-                        .padding(.horizontal, 6)
-
-                    // Lixeira
-                    HStack(spacing: 16) {
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 26))
-                            .foregroundColor(theme.danger)
-                            .neonGlow(theme.danger, radius: 5)
-                        VStack(alignment: .leading, spacing: 3) {
-                            ArcadeNumber(bytes: cleaner.trashSize, color: theme.danger, height: 22)
-                            if let msg = cleaner.trashMessage {
-                                Text(msg).font(.mono(10)).foregroundColor(theme.primary)
-                            }
-                        }
-                        Spacer()
-                        EmptyTrashButton()
+                    .disabled(cleaner.isBusy)
+                    bigAction(theme, "TURBO 1 BOTÃO", "Limpa e alivia a memória", "speedometer", theme.primary) {
+                        withAnimation { app.showTurbo = true }
                     }
-                    .padding(16)
-                    .neonPanel(theme, color: theme.danger, glow: false)
-                    .onAppear { cleaner.refreshTrashSize() }
-
-                    if !cleaner.fullDiskAccess {
-                        HStack(spacing: 12) {
-                            Image(systemName: "lock.open.trianglebadge.exclamationmark")
-                                .font(.system(size: 20))
-                                .foregroundColor(theme.danger)
-                            Text("Dica: libere o “Acesso Total ao Disco” para o TurboClean limpar também a Lixeira e o WhatsApp.")
-                                .font(.mono(11))
-                                .foregroundColor(theme.text)
-                            Spacer()
-                            Button("Abrir Ajustes") { cleaner.openFullDiskAccessSettings() }
-                                .buttonStyle(NeonButtonStyle(color: theme.danger))
-                        }
-                        .padding(12)
-                        .neonPanel(theme, color: theme.danger, glow: false)
-                    }
-
-                    // Placar de fliperama
-                    HStack(spacing: 14) {
-                        arcadeStat(theme, "arrow.down.circle.fill", "Liberado no total") { ArcadeNumber(bytes: history.totalFreed, color: theme.primary, height: 24) }
-                        arcadeStat(theme, "folder.fill", "Arquivos organizados") { SevenSegmentText(text: "\(min(history.filesOrganized, 99999))", color: theme.secondary, height: 24) }
-                        arcadeStat(theme, "sparkles", "Limpezas feitas") { SevenSegmentText(text: "\(history.entries.filter { $0.kind == .clean }.count)", color: theme.accent, height: 24) }
+                    bigAction(theme, Unlocks.cockpit ? "COCKPIT" : "COCKPIT 🔒", Unlocks.cockpit ? "Monitor em tela cheia" : "Libera no nível \(Unlocks.cockpitLevel)", "airplane", theme.accent) {
+                        if Unlocks.cockpit { withAnimation { app.showCockpit = true } } else { SoundFX.shared.play(.error) }
                     }
                 }
-                .padding(26)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 14)], spacing: 14) {
+                    BossView(theme: theme, junk: junk)
+                        .padding(14)
+                        .neonPanel(theme, color: theme.danger, glow: false)
+                    VStack(spacing: 12) {
+                        ForecastCard(theme: theme)
+                        trashRow(theme)
+                    }
+                    MissionsPanel(theme: theme, compact: true)
+                }
+
+                if !cleaner.fullDiskAccess {
+                    HStack(spacing: 12) {
+                        Image(systemName: "lock.open.trianglebadge.exclamationmark")
+                            .font(.system(size: 20))
+                            .foregroundColor(theme.danger)
+                        Text("Dica: libere o “Acesso Total ao Disco” para o TurboClean limpar também a Lixeira e o WhatsApp.")
+                            .font(.mono(11))
+                            .foregroundColor(theme.text)
+                        Spacer()
+                        Button("Abrir Ajustes") { cleaner.openFullDiskAccessSettings() }
+                            .buttonStyle(NeonButtonStyle(color: theme.danger))
+                    }
+                    .padding(12)
+                    .neonPanel(theme, color: theme.danger, glow: false)
+                }
+
+                // Ferramentas por assunto, com ícones grandes
+                ForEach(AppSection.groups.filter { !$0.title.isEmpty }, id: \.title) { group in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(group.title).font(.mono(11, .black)).foregroundColor(theme.dim)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 12) {
+                            ForEach(group.sections) { section in
+                                ToolTile(theme: theme, section: section) {
+                                    SoundFX.shared.play(.click)
+                                    app.section = section
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Placar de fliperama
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                    arcadeStat(theme, "arrow.down.circle.fill", "Liberado no total") { ArcadeNumber(bytes: history.totalFreed, color: theme.primary, height: 24) }
+                    arcadeStat(theme, "folder.fill", "Arquivos organizados") { SevenSegmentText(text: "\(min(history.filesOrganized, 99999))", color: theme.secondary, height: 24) }
+                    arcadeStat(theme, "flame.fill", "Dias seguidos (ofensiva)") { SevenSegmentText(text: "\(game.streak)", color: Color.orange, height: 24) }
+                }
             }
+            .padding(26)
+            .frame(maxWidth: 1500)
+            .frame(maxWidth: .infinity)
         }
+        .onAppear { cleaner.refreshTrashSize() }
+    }
+
+    private var robotMood: Robot3DMood {
+        switch mood {
+        case .happy: return .happy
+        case .sad: return .sad
+        case .eating: return .eating
+        case .worried: return .worried
+        case .idle: return .idle
+        }
+    }
+
+    private func trashRow(_ theme: Theme) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash.fill")
+                .font(.system(size: 22))
+                .foregroundColor(theme.danger)
+                .neonGlow(theme.danger, radius: 5)
+            VStack(alignment: .leading, spacing: 3) {
+                ArcadeNumber(bytes: cleaner.trashSize, color: theme.danger, height: 18)
+                if let msg = cleaner.trashMessage {
+                    Text(msg).font(.mono(9)).foregroundColor(theme.primary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 4)
+            EmptyTrashButton()
+        }
+        .padding(12)
+        .neonPanel(theme, color: theme.danger, glow: false)
+    }
+
+    private func bigAction(_ theme: Theme, _ title: String, _ subtitle: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 30, weight: .black))
+                    .foregroundColor(color)
+                    .neonGlow(color, radius: 8)
+                    .frame(width: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.mono(17, .black)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(subtitle).font(.mono(10)).foregroundColor(theme.dim).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .neonPanel(theme, color: color)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var mood: MascotMood {
@@ -211,5 +267,43 @@ struct HomeView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .neonPanel(theme, glow: false)
+    }
+}
+
+/// Ícone grande de ferramenta na Central de Comando.
+struct ToolTile: View {
+    let theme: Theme
+    let section: AppSection
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 10) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundColor(hover ? theme.secondary : theme.primary)
+                    .neonGlow(hover ? theme.secondary : theme.primary, radius: hover ? 10 : 5)
+                    .frame(height: 38)
+                Text(section.title)
+                    .font(.mono(10, .bold))
+                    .foregroundColor(theme.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.vertical, 16)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 104)
+            .neonPanel(theme, color: hover ? theme.secondary : nil, glow: hover)
+            .scaleEffect(hover ? 1.04 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { hover = h }
+            if h { SoundFX.shared.play(.hover) }
+        }
+        .help(section.title)
     }
 }

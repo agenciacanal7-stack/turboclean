@@ -329,9 +329,10 @@ struct VoicePicker: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
                 ForEach(VoiceChoice.allCases) { v in
                     let selected = voice.voice == v
-                    let available = voice.isAvailable(v)
+                    let locked = !Unlocks.voice(v)
+                    let available = voice.isAvailable(v) && !locked
                     Button {
-                        guard available else { return }
+                        guard available else { SoundFX.shared.play(.error); return }
                         SoundFX.shared.play(.toggle)
                         voice.voice = v
                         voice.sample(v)
@@ -351,7 +352,7 @@ struct VoicePicker: View {
                                             .background(Capsule().fill(theme.primary))
                                     }
                                 }
-                                Text(v.tagline).font(.mono(9)).foregroundColor(theme.dim).lineLimit(2)
+                                Text(locked ? "🔒 Libera no nível \(Unlocks.voiceLevel(v)) ou num baú" : v.tagline).font(.mono(9)).foregroundColor(theme.dim).lineLimit(2)
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "play.circle.fill").foregroundColor(theme.primary.opacity(0.8))
@@ -361,7 +362,7 @@ struct VoicePicker: View {
                         .opacity(available ? 1 : 0.4)
                     }
                     .buttonStyle(.plain)
-                    .help(available ? "Ouvir e usar a voz \(v.name)" : "Voz indisponível nesta instalação")
+                    .help(available ? "Ouvir e usar a voz \(v.name)" : (locked ? "Voz bloqueada: suba de patente ou abra um baú" : "Voz indisponível nesta instalação"))
                 }
             }
             HStack(spacing: 10) {

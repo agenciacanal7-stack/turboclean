@@ -83,7 +83,7 @@ final class CleanerStore: ObservableObject {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         let definitions = CategoryCatalog.all(for: volume)
         let volumeID = volume?.id
-        log("> TURBOCLEAN SCAN v2.0")
+        log("> TURBOCLEAN SCAN v3.0")
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
@@ -125,6 +125,8 @@ final class CleanerStore: ObservableObject {
             self.lastScanDate = Date()
             self.progressText = ""
             self.log("> ANÁLISE CONCLUÍDA: \(formatBytes(self.totalSize)) ENCONTRADOS")
+            GameStore.shared.event(.scan)
+            DiskForecast.shared.sample()
         }
     }
 

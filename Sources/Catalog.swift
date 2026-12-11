@@ -32,6 +32,8 @@ enum Source: Sendable {
     case unusedApps(URL, days: Int)
     /// Pastas "Render Files" dentro das bibliotecas do Final Cut (.fcpbundle) nesta pasta.
     case finalCutRenders(URL)
+    /// Restos de apps apagados: pastas com nome de "identidade de app" (com.empresa.app) cujo app não existe mais.
+    case orphans(URL)
 }
 
 struct CategoryDefinition: Sendable {
@@ -386,6 +388,26 @@ enum CategoryCatalog {
                 group: .review,
                 selectedByDefault: false,
                 allowSensitiveRoots: true
+            ),
+            CategoryDefinition(
+                id: "orphans",
+                title: "Restos de apps que você já apagou",
+                detail: "Pastas de configuração e cache de programas que não estão mais no Mac. Vão para a Lixeira, então dá para recuperar.",
+                symbol: "puzzlepiece.extension",
+                sources: [
+                    .orphans(appSupport),
+                    .orphans(library.appendingPathComponent("Caches", isDirectory: true)),
+                    .orphans(library.appendingPathComponent("Logs", isDirectory: true)),
+                    .orphans(library.appendingPathComponent("Saved Application State", isDirectory: true)),
+                    .orphans(library.appendingPathComponent("HTTPStorages", isDirectory: true)),
+                    .orphans(library.appendingPathComponent("WebKit", isDirectory: true)),
+                ],
+                removal: .moveToTrash,
+                group: .review,
+                selectedByDefault: false,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true,
+                minAgeDays: 30
             ),
             CategoryDefinition(
                 id: "iosbackups",

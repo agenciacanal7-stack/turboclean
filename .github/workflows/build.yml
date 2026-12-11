@@ -2,7 +2,7 @@ name: Build TurboClean
 
 on:
   push:
-    branches: [main]
+    branches: [main, wip-3.0]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
           key: vozes-sherpa-1.13.8-v1
 
       - name: Compilar e gerar instalador
-        run: VERSION=2.0 bash build.sh
+        run: VERSION=3.0 bash build.sh
 
       - name: Testar instalação do .pkg
         run: |
@@ -72,7 +72,7 @@ jobs:
           sleep 40
           screencapture -x build/screenshot-limpeza.png || true
           pkill -x TurboClean || true
-          for S in arcade monitor startup; do
+          for S in arcade macnovo crossdupes move search diskmap monitor; do
             sleep 2
             open /Applications/TurboClean.app --args -startSection $S
             sleep 10
@@ -89,13 +89,13 @@ jobs:
             build/*.png
 
       - name: Publicar na página de versões
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-latest' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v2.0-build${{ github.run_number }}"
+          TAG="v3.0-build${{ github.run_number }}"
           gh release create "$TAG" build/TurboClean.pkg build/TurboClean.dmg $(ls build/*.png 2>/dev/null) \
             --repo "${{ github.repository }}" \
-            --title "TurboClean 2.0 (build ${{ github.run_number }})" \
+            --title "TurboClean 3.0 (build ${{ github.run_number }})" \
             --notes "Baixe o **TurboClean.pkg** e dê dois cliques para instalar." \
             --latest

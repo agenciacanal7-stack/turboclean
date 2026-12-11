@@ -125,6 +125,7 @@ struct DiskMapView: View {
     @EnvironmentObject var store: DiskMapStore
     @EnvironmentObject var history: HistoryStore
     @State private var toTrash: MapEntry?
+    @AppStorage("diskMapCity") private var cityMode = false
 
     var body: some View {
         let theme = app.theme
@@ -150,6 +151,13 @@ struct DiskMapView: View {
                     }
                 }
                 Spacer()
+                Picker("", selection: $cityMode) {
+                    Label("Anéis", systemImage: "chart.pie").tag(false)
+                    Label(Unlocks.city ? "Cidade 3D" : "Cidade 3D 🔒", systemImage: "building.2.fill").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+                .help(Unlocks.city ? "Veja as pastas como prédios: quanto mais alto, mais espaço ocupa." : "Cidade 3D: libera no nível \(Unlocks.cityLevel) (patente Piloto) ou num baú.")
                 Menu("Ir para") {
                     Button("Minha pasta") { store.open(FileManager.default.homeDirectoryForCurrentUser) }
                     Button("Disco inteiro") { store.open(URL(fileURLWithPath: "/")) }
@@ -168,6 +176,17 @@ struct DiskMapView: View {
             }
 
             HStack(alignment: .top, spacing: 20) {
+                if cityMode && Unlocks.city {
+                    City3DView(theme: theme, entries: store.entries) { entry in
+                        if entry.isFolder { store.open(entry.url) }
+                    }
+                    .frame(minWidth: 300, idealWidth: 460, maxWidth: 560, minHeight: 300, maxHeight: 460)
+                    .neonPanel(theme, glow: false)
+                    .overlay(alignment: .bottomLeading) {
+                        Text("Clique num prédio para entrar · arraste para girar")
+                            .font(.mono(9)).foregroundColor(theme.dim).padding(8)
+                    }
+                } else {
                 // Anel
                 ZStack {
                     SunburstRing(entries: Array(store.entries.prefix(24)), total: store.total, palette: palette, hovered: store.hovered) { entry in
@@ -189,7 +208,9 @@ struct DiskMapView: View {
                     }
                     .frame(width: 150)
                 }
-                .frame(width: 380, height: 380)
+                .frame(minWidth: 280, idealWidth: 380, maxWidth: 380, minHeight: 280, idealHeight: 380, maxHeight: 380)
+                .aspectRatio(1, contentMode: .fit)
+                }
 
                 // Lista
                 VStack(alignment: .leading, spacing: 6) {

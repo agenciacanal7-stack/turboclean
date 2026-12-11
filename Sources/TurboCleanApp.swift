@@ -24,6 +24,9 @@ struct TurboCleanApp: App {
     @StateObject private var background = BackgroundService()
     @StateObject private var achievements = AchievementStore()
     @StateObject private var menuGraph = MenuBarGraph()
+    @StateObject private var mover = MoveStore()
+    @StateObject private var crossDupes = CrossDupesStore()
+    @StateObject private var contentSearch = ContentSearchStore()
 
     var body: some Scene {
         Window("TurboClean", id: "main") {
@@ -41,7 +44,12 @@ struct TurboCleanApp: App {
                 .environmentObject(diskHealth)
                 .environmentObject(background)
                 .environmentObject(achievements)
+                .environmentObject(mover)
+                .environmentObject(crossDupes)
+                .environmentObject(contentSearch)
                 .onAppear {
+                    Watchdog.shared.start()
+                    DiskForecast.shared.sample()
                     background.history = history
                     background.app = app
                     background.organizer = organizer
@@ -63,13 +71,13 @@ struct TurboCleanApp: App {
                 }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 780)
+        .defaultSize(width: 1180, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
 
         MenuBarExtra {
-            MenuBarContent()
+            MiniPanelView()
                 .environmentObject(app)
                 .environmentObject(cleaner)
                 .environmentObject(history)
@@ -77,6 +85,7 @@ struct TurboCleanApp: App {
         } label: {
             Image(nsImage: menuGraph.image)
         }
+        .menuBarExtraStyle(.window)
     }
 }
 

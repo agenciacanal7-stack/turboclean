@@ -78,6 +78,14 @@ final class AchievementStore: ObservableObject {
 
     private var announced: Set<String>
     private var lastLevel: Int
+    private weak var history: HistoryStore?
+    /// XP extra de missões, ofensiva, baús e recordes (3.0).
+    private var bonusXP: Int { UserDefaults.standard.integer(forKey: "bonusXP") }
+
+    func addBonus(_ amount: Int) {
+        UserDefaults.standard.set(bonusXP + amount, forKey: "bonusXP")
+        recompute(history?.entries ?? [], silent: false)
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -87,10 +95,22 @@ final class AchievementStore: ObservableObject {
 
     /// Liga às ações do histórico: XP e conquistas saem dele.
     func attach(_ history: HistoryStore) {
+        self.history = history
+        GameStore.shared.achievements = self
         let first = UserDefaults.standard.object(forKey: "achievementsAnnounced") == nil
         recompute(history.entries, silent: first)
-        history.onAdd = { [weak self, weak history] _ in
+        history.onAdd = { [weak self, weak history] entry in
             guard let self = self, let history = history else { return }
+            let game = GameStore.shared
+            switch entry.kind {
+            case .clean:
+                if entry.title == "Esvaziou a Lixeira" { game.event(.trash) }
+                game.event(.freed(entry.bytes))
+            case .organize: game.event(.organize)
+            case .duplicates:
+                if entry.title.hasPrefix("Desinstalou") { game.event(.uninstall) } else { game.event(.dupes) }
+                game.event(.freed(entry.bytes))
+            }
             self.recompute(history.entries, silent: false)
         }
     }
@@ -139,8 +159,9 @@ final class AchievementStore: ObservableObject {
         if entries.contains(where: { $0.kind == .duplicates && ($0.title.contains("Duplicados") || $0.title.lowercased().contains("parecid") || $0.title.contains("Prints")) }) { got.insert(.cloneHunter) }
         if entries.contains(where: { $0.title == "Esvaziou a Lixeira" }) { got.insert(.trashMaster) }
         if cleans.contains(where: { Calendar.current.component(.hour, from: $0.date) < 5 }) { got.insert(.nightOwl) }
-        total += got.count * 100
+        total += got.count * 100 + bonusXP
         xp = total
+        UserDefaults.standard.set(total, forKey: "lastXP")
         unlocked = got
 
         let fresh = got.filter { !announced.contains($0.rawValue) }
@@ -154,6 +175,7 @@ final class AchievementStore: ObservableObject {
                 MascotVoice.shared.say("Conquista liberada: \(a.title)!")
             } else if lastLevel > 0, level > lastLevel {
                 levelUp = level
+                GameStore.shared.grantChest(reason: "Subiu para o nível \(level)")
                 SoundFX.shared.play(.turbo)
                 MascotVoice.shared.say("Subiu para o nível \(level)!")
             }
@@ -296,7 +318,7 @@ struct RobotSprite: View {
                 func cell(_ x: Int, _ y: Int, _ c: Color, w: Int = 1, h: Int = 1) {
                     ctx.fill(Path(CGRect(x: CGFloat(x) * px, y: CGFloat(y) * px + bounce, width: CGFloat(w) * px, height: CGFloat(h) * px)), with: .color(c))
                 }
-                let body = theme.primary
+                let body = RobotColor.current.color ?? theme.primary
                 let dark = theme.background
                 let accent = theme.secondary
                 // Antena
@@ -420,14 +442,27 @@ struct ArcadeView: View {
     @State private var monthOffset = 0
     @State private var exportMessage: String?
     @AppStorage("robotOutfit") private var robotOutfit = RobotOutfit.none.rawValue
+    @AppStorage("robotColor") private var robotColor = RobotColor.theme.rawValue
 
     var body: some View {
         let theme = app.theme
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
-                    ScreenHeader(theme: theme, title: "Fliperama", subtitle: "Conquistas, skins e ficha de missão", symbol: "gamecontroller.fill")
-                    HelpButton(theme: theme, text: "Cada limpeza, organização ou desinstalação dá XP. Juntando XP você sobe de nível. As conquistas liberam skins novas (Matrix, Tron e TV de Tubo). A ficha de missão resume o mês e pode ser salva como imagem.")
+                    ScreenHeader(theme: theme, title: "Fliperama", subtitle: "Missões, baús, recordes, temporada e conquistas", symbol: "gamecontroller.fill")
+                    HelpButton(theme: theme, text: "Cada limpeza, organização ou desinstalação dá XP. Juntando XP você sobe de patente: Recruta, Cadete, Piloto, Hacker, Capitão, Comandante e Lenda Turbo.\nCada patente libera coisas: vozes (Cadu no nível 2, Faber no 3, Jeff no 4), o Cockpit (nível 2), a Cidade 3D (nível 3), roupas e cores do robô.\nMissões do dia e ofensiva (dias seguidos) dão XP e baús. Baús dão prêmios surpresa.\nO placar guarda suas 10 maiores limpezas com suas iniciais. A temporada muda todo mês e dá medalha.")
+                }
+
+                GamePanels(theme: theme)
+
+                // Desbloqueios por patente
+                sectionTitle(theme, "lock.open", "DESBLOQUEIOS POR PATENTE")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                    unlockTile(theme, "airplane", "Modo Cockpit", Unlocks.cockpit, "Nível \(Unlocks.cockpitLevel)")
+                    unlockTile(theme, "building.2.fill", "Cidade 3D", Unlocks.city, "Nível \(Unlocks.cityLevel)")
+                    ForEach([VoiceChoice.cadu, .faber, .jeff]) { v in
+                        unlockTile(theme, "waveform", "Voz \(v.name)", Unlocks.voice(v), "Nível \(Unlocks.voiceLevel(v))")
+                    }
                 }
 
                 // Nível
@@ -486,7 +521,7 @@ struct ArcadeView: View {
                 sectionTitle(theme, "tshirt", "GUARDA-ROUPA DO ROBÔ")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 12)], spacing: 12) {
                     ForEach(RobotOutfit.allCases) { outfit in
-                        let locked = achievements.info.level < outfit.level
+                        let locked = !Unlocks.outfit(outfit)
                         Button {
                             guard !locked else { return }
                             SoundFX.shared.play(.toggle)
@@ -507,6 +542,28 @@ struct ArcadeView: View {
                             .frame(maxWidth: .infinity)
                             .padding(8)
                             .neonPanel(theme, glow: robotOutfit == outfit.rawValue)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                // Cor da lataria
+                sectionTitle(theme, "paintpalette.fill", "COR DO ROBÔ")
+                HStack(spacing: 12) {
+                    ForEach(RobotColor.allCases) { c in
+                        let locked = !Unlocks.color(c)
+                        Button {
+                            guard !locked else { return }
+                            SoundFX.shared.play(.toggle)
+                            robotColor = c.rawValue
+                        } label: {
+                            VStack(spacing: 4) {
+                                Circle().fill(c.color ?? theme.primary).frame(width: 30, height: 30)
+                                    .overlay(Circle().stroke(robotColor == c.rawValue ? Color.white : .clear, lineWidth: 2))
+                                    .overlay(locked ? Image(systemName: "lock.fill").font(.system(size: 11)).foregroundColor(.black) : nil)
+                                Text(locked ? "Nível \(c.level)" : c.label).font(.mono(9)).foregroundColor(theme.dim)
+                            }
+                            .opacity(locked ? 0.5 : 1)
                         }
                         .buttonStyle(.plain)
                     }
@@ -544,6 +601,21 @@ struct ArcadeView: View {
         .frame(maxWidth: .infinity)
         .padding(14)
         .neonPanel(theme, glow: false)
+    }
+
+    private func unlockTile(_ theme: Theme, _ symbol: String, _ title: String, _ on: Bool, _ req: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: on ? symbol : "lock.fill")
+                .foregroundColor(on ? theme.secondary : theme.dim)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.mono(10, .bold)).foregroundColor(on ? theme.text : theme.dim)
+                Text(on ? "LIBERADO" : req).font(.mono(8, .bold)).foregroundColor(on ? theme.primary : theme.dim)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .neonPanel(theme, glow: on)
     }
 
     private func sectionTitle(_ theme: Theme, _ symbol: String, _ text: String) -> some View {

@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Seções do menu lateral
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, clean, large, similar, diskmap, organizer, monitor, diskhealth, startup, uninstaller, workshop, arcade, history, settings
+    case home, clean, macnovo, large, crossdupes, similar, diskmap, organizer, move, search, monitor, diskhealth, startup, uninstaller, workshop, arcade, history, settings
 
     var id: String { rawValue }
 
@@ -12,6 +12,10 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "Início"
         case .clean: return "Limpeza"
+        case .macnovo: return "Modo Mac Novo"
+        case .crossdupes: return "Cópias entre HDs"
+        case .move: return "Mudança para o HD"
+        case .search: return "Busca por conteúdo"
         case .large: return "Grandes e Duplicados"
         case .similar: return "Fotos Parecidas"
         case .diskmap: return "Mapa do Disco"
@@ -31,6 +35,10 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "gauge.with.dots.needle.67percent"
         case .clean: return "sparkles"
+        case .macnovo: return "wand.and.stars"
+        case .crossdupes: return "externaldrive.badge.checkmark"
+        case .move: return "shippingbox.fill"
+        case .search: return "text.magnifyingglass"
         case .large: return "doc.on.doc"
         case .similar: return "photo.stack"
         case .diskmap: return "chart.pie"
@@ -48,9 +56,10 @@ enum AppSection: String, CaseIterable, Identifiable {
 
     static let groups: [(title: String, sections: [AppSection])] = [
         ("", [.home]),
-        ("LIMPEZA", [.clean, .large, .similar, .diskmap]),
-        ("ORGANIZAR", [.organizer]),
-        ("DESEMPENHO", [.monitor, .workshop, .diskhealth, .startup, .uninstaller]),
+        ("LIMPAR", [.clean, .macnovo, .large, .crossdupes, .similar, .uninstaller]),
+        ("ORGANIZAR", [.organizer, .search, .move]),
+        ("DISCOS", [.diskmap, .diskhealth]),
+        ("DESEMPENHO", [.monitor, .workshop, .startup]),
         ("MISSÕES", [.arcade, .history, .settings]),
     ]
 }
@@ -117,6 +126,8 @@ final class AppState: ObservableObject {
     @Published var selectedVolumeID: String = "/"
     @Published var showBoot = true
     @Published var showTour = !UserDefaults.standard.bool(forKey: "tourDone")
+    @Published var showCockpit = false
+    @Published var showTurbo = false
 
     @Published var themeKind: ThemeKind {
         didSet { UserDefaults.standard.set(themeKind.rawValue, forKey: "theme") }

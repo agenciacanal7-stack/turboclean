@@ -416,7 +416,46 @@ enum DockIcon {
             text.draw(at: NSPoint(x: 425 - ts.width / 2, y: 85 - ts.height / 2), withAttributes: attrs)
             return true
         }
+        lastIcon = img
         NSApp.applicationIconImage = img
+    }
+
+    @MainActor static var lastIcon: NSImage?
+
+    /// E3: anel de progresso no ícone do Dock durante a limpeza.
+    @MainActor static func showProgress(_ fraction: Double) {
+        let base = lastIcon ?? NSImage(named: NSImage.applicationIconName)
+        let size = NSSize(width: 512, height: 512)
+        let f = max(0, min(1, fraction))
+        let img = NSImage(size: size, flipped: false) { rect in
+            base?.draw(in: rect)
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            let track = NSBezierPath()
+            track.appendArc(withCenter: center, radius: 220, startAngle: 0, endAngle: 360)
+            track.lineWidth = 34
+            NSColor.black.withAlphaComponent(0.55).setStroke()
+            track.stroke()
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: center, radius: 220, startAngle: 90, endAngle: 90 - 360 * f, clockwise: true)
+            arc.lineWidth = 26
+            arc.lineCapStyle = .round
+            NSColor(red: 1, green: 0.2, blue: 0.8, alpha: 1).setStroke()
+            arc.stroke()
+            let text = "\(Int(f * 100))%" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 70, weight: .black),
+                .foregroundColor: NSColor.white,
+                .strokeColor: NSColor.black, .strokeWidth: -3,
+            ]
+            let ts = text.size(withAttributes: attrs)
+            text.draw(at: NSPoint(x: center.x - ts.width / 2, y: center.y - ts.height / 2), withAttributes: attrs)
+            return true
+        }
+        NSApp.applicationIconImage = img
+    }
+
+    @MainActor static func clearProgress() {
+        if let lastIcon { NSApp.applicationIconImage = lastIcon }
     }
 }
 

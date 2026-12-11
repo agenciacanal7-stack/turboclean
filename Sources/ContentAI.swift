@@ -233,6 +233,7 @@ final class ContentSearchStore: ObservableObject {
             .sorted { $0.modified > $1.modified }
             .prefix(300)
             .map { $0 }
+        if !results.isEmpty { GameStore.shared.searched() }
     }
 }
 

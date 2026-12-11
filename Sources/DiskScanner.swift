@@ -230,6 +230,25 @@ enum DiskScanner {
                     ))
                 }
 
+            case let .orphans(root):
+                guard let children = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: []) else { continue }
+                let installed = installedBundleIDs()
+                let limit = Date().addingTimeInterval(-Double(def.minAgeDays ?? 30) * 86_400)
+                for child in children {
+                    guard let bundleID = orphanBundleID(child.lastPathComponent) else { continue }
+                    if isInstalled(bundleID, installed: installed) || runningBundleIDs.contains(bundleID) { continue }
+                    let modified = (try? child.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                    guard modified < limit else { continue }
+                    guard !seen.contains(child.path), !isProtected(child) else { continue }
+                    let size = allocatedSize(of: child)
+                    guard size > 0 else { continue }
+                    seen.insert(child.path)
+                    items.append(CleanItem(
+                        id: child.path, url: child, name: bundleID,
+                        subtitle: "App não encontrado  •  \(abbreviated(child))", size: size, inUse: false
+                    ))
+                }
+
             case let .unusedApps(root, days):
                 guard let apps = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
                 let limit = Date().addingTimeInterval(-Double(days) * 86_400)
@@ -360,8 +379,64 @@ enum DiskScanner {
                     && (appDir as NSString).deletingLastPathComponent == resolved(root)
             case let .unusedApps(root, _):
                 return parent == resolved(root) && name.lowercased().hasSuffix(".app")
+            case let .orphans(root):
+                guard parent == resolved(root), let bundleID = orphanBundleID(name) else { return false }
+                return !isInstalled(bundleID, installed: installedBundleIDs())
             }
         }
+    }
+
+    // MARK: - Restos órfãos
+
+    /// "com.empresa.app" (ou "com.empresa.app.savedState") vira o identificador; o resto devolve nil.
+    static func orphanBundleID(_ rawName: String) -> String? {
+        var name = rawName.lowercased()
+        for suffix in [".savedstate", ".binarycookies", ".plist"] where name.hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count))
+        }
+        let parts = name.split(separator: ".")
+        guard parts.count >= 3 else { return nil }
+        let tlds: Set<String> = ["com", "org", "net", "io", "de", "br", "co", "app", "me", "uk", "fr", "jp", "us", "info", "dev", "tv", "ru", "cn", "ch", "nl", "se", "it", "es", "ca", "au"]
+        guard tlds.contains(String(parts[0])) else { return nil }
+        guard name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_" }) else { return nil }
+        // Nunca coisas da Apple nem o próprio TurboClean.
+        if name.hasPrefix("com.apple.") || name.hasPrefix("com.turboclean") || name.hasPrefix("group.") { return nil }
+        return name
+    }
+
+    static func isInstalled(_ bundleID: String, installed: Set<String>) -> Bool {
+        if installed.contains(bundleID) { return true }
+        // Ajudantes e extensões: "com.empresa.app.helper" pertence ao "com.empresa.app".
+        for id in installed where bundleID.hasPrefix(id + ".") || id.hasPrefix(bundleID + ".") { return true }
+        // Mesmo fabricante e produto (3 primeiras partes): na dúvida, considera instalado.
+        let key = bundleID.split(separator: ".").prefix(3).joined(separator: ".")
+        if installed.contains(where: { $0.split(separator: ".").prefix(3).joined(separator: ".") == key }) { return true }
+        // Pergunta ao macOS se ele conhece o app em qualquer lugar do disco.
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
+    }
+
+    private static let installedLock = NSLock()
+    private static var installedCache: (date: Date, ids: Set<String>)?
+
+    /// Identificadores de todos os apps instalados (pastas de apps, até 3 níveis).
+    static func installedBundleIDs() -> Set<String> {
+        installedLock.lock(); defer { installedLock.unlock() }
+        if let cache = installedCache, Date().timeIntervalSince(cache.date) < 120 { return cache.ids }
+        let fm = FileManager.default
+        var ids: Set<String> = []
+        let roots = ["/Applications", "/System/Applications", "/System/Library/CoreServices", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path, "/Library/Application Support"]
+        for root in roots {
+            guard let en = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for case let url as URL in en {
+                if en.level > 3 { en.skipDescendants(); continue }
+                if url.pathExtension.lowercased() == "app" {
+                    en.skipDescendants()
+                    if let id = Bundle(url: url)?.bundleIdentifier?.lowercased() { ids.insert(id) }
+                }
+            }
+        }
+        installedCache = (Date(), ids)
+        return ids
     }
 
     static func resolved(_ url: URL) -> String {

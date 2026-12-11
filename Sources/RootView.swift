@@ -65,6 +65,10 @@ struct RootView: View {
                         case .uninstaller: UninstallerView()
                         case .arcade: ArcadeView()
                         case .workshop: WorkshopView()
+                        case .macnovo: MacNovoView()
+                        case .crossdupes: CrossDupesView()
+                        case .move: MoveToDriveView()
+                        case .search: ContentSearchView()
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -95,6 +99,17 @@ struct RootView: View {
                 CRTOverlay().ignoresSafeArea().allowsHitTesting(false)
             }
             AchievementToastView()
+            HUDOverlay(theme: theme)
+            ChestOverlay()
+            RecordBannerOverlay()
+            if app.showTurbo {
+                TurboOneButtonView()
+                    .transition(.opacity)
+            }
+            if app.showCockpit {
+                CockpitView()
+                    .transition(.opacity)
+            }
             if app.showTour && !app.showBoot {
                 TourView()
                     .transition(.opacity)
@@ -108,12 +123,19 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
-        .frame(minWidth: 980, minHeight: 680)
+        .frame(minWidth: 760, minHeight: 560)
         .preferredColorScheme(.dark)
         .tint(theme.primary)
         .onAppear { updateDock() }
+        .onChange(of: app.section) { section in GameStore.shared.event(.visit(section)) }
         .onChange(of: cleaner.totalSize) { _ in updateDock() }
-        .onChange(of: cleaner.isCleaning) { _ in updateDock() }
+        .onChange(of: cleaner.isCleaning) { cleaning in
+            updateDock()
+            if !cleaning { DockIcon.clearProgress() }
+        }
+        .onChange(of: cleaner.cleanProgress) { p in
+            if cleaner.isCleaning { DockIcon.showProgress(p) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             cleaner.refreshAccess()
             appActive = true
@@ -150,7 +172,7 @@ struct SidebarView: View {
                         + Text("CLEAN")
                             .font(.mono(18, .black))
                             .foregroundColor(theme.secondary)
-                        Text("v2.0 // MAC MINI M1")
+                        Text("v3.0 // MAC MINI M1")
                             .font(.mono(9))
                             .foregroundColor(theme.dim)
                     }
@@ -498,7 +520,7 @@ struct BootView: View {
     @State private var showCartridge = true
 
     private let lines = [
-        "TURBOCLEAN OS v2.0  (C) 2026",
+        "TURBOCLEAN OS v3.0  (C) 2026",
         "PROCESSADOR APPLE M1 ............ OK",
         "MEMÓRIA ......................... OK",
         "VERIFICANDO DISCOS .............. OK",
@@ -641,7 +663,8 @@ struct CleaningOverlay: View {
             theme.background.opacity(0.92).ignoresSafeArea()
             SynthwaveBackground(theme: theme).opacity(0.35).ignoresSafeArea()
             VStack(spacing: 22) {
-                TurbineView(theme: theme, speed: 1, size: 150)
+                VacuumRobotView(theme: theme)
+                    .frame(width: 420, height: 170)
                 GlitchText(text: "TURBO LIMPEZA EM ANDAMENTO", font: .mono(22, .black), color: theme.text, theme: theme, intensity: 1.2)
                 Text(formatBytes(cleaner.freedSoFar))
                     .font(.mono(54, .black))
@@ -649,15 +672,16 @@ struct CleaningOverlay: View {
                     .neonGlow(theme.primary, radius: 12)
                     .animation(.easeOut(duration: 0.2), value: cleaner.freedSoFar)
                 NeonProgressBar(theme: theme, value: cleaner.cleanProgress)
-                    .frame(width: 480)
+                    .frame(maxWidth: 480)
                 Text(cleaner.currentItemName)
                     .font(.mono(12))
                     .foregroundColor(theme.dim)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .frame(width: 480)
+                    .frame(maxWidth: 480)
                 HackerLog(lines: Array(cleaner.logLines.suffix(8)), theme: theme)
-                    .frame(width: 560, height: 150)
+                    .frame(maxWidth: 560)
+                    .frame(height: 150)
             }
         }
     }
