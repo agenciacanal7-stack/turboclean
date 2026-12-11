@@ -117,6 +117,13 @@ struct SettingsView: View {
     @EnvironmentObject var startup: StartupStore
     @State private var chiptune = ChiptunePlayer.shared.enabled
     @State private var voice = MascotVoice.shared.enabled
+    @State private var voiceMode = MascotVoice.shared.mode
+
+    private var voiceSample: String {
+        voiceMode == .jarvis
+            ? "Olá, Micael. Sistemas verificados. Estou de olho no seu Mac."
+            : "Oi, Micael! Robô pronto. Bora caçar lixo?"
+    }
 
     var body: some View {
         let theme = app.theme
@@ -210,7 +217,34 @@ struct SettingsView: View {
                     .toggleStyle(.switch)
                     .onChange(of: voice) { v in
                         MascotVoice.shared.enabled = v
-                        if v { MascotVoice.shared.say("Oi, Micael! Agora eu falo.") }
+                        if v { MascotVoice.shared.say(voiceSample) }
+                    }
+                    HStack(spacing: 10) {
+                        Picker("", selection: $voiceMode) {
+                            ForEach(VoiceMode.allCases) { m in
+                                Label(m.label, systemImage: m.symbol).tag(m)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 360)
+                        .onChange(of: voiceMode) { m in
+                            MascotVoice.shared.mode = m
+                            MascotVoice.shared.say(voiceSample, force: true)
+                        }
+                        Button {
+                            MascotVoice.shared.say(voiceSample, force: true)
+                        } label: { Label("Ouvir", systemImage: "play.fill") }
+                        .buttonStyle(NeonButtonStyle(color: theme.primary))
+                    }
+                    if MascotVoice.shared.onlyBasicVoice {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.down.circle.fill").foregroundColor(theme.secondary)
+                            Text("Para uma voz bem mais natural, baixe a voz Premium em português (grátis).")
+                                .font(.mono(10)).foregroundColor(theme.text)
+                            HelpButton(theme: theme, text: "Ajustes do Sistema → Acessibilidade → Conteúdo Falado → Voz do Sistema → Gerenciar Vozes… → Português (Brasil) → marque Felipe ou Luciana (Premium ou Melhorada). Depois volte aqui e clique em Ouvir. O TurboClean usa sozinho a melhor voz instalada.")
+                            Button("Abrir") { MascotVoice.shared.openVoiceDownloads() }
+                                .buttonStyle(NeonButtonStyle(color: theme.secondary))
+                        }
                     }
                 }
 

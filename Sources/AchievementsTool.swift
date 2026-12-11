@@ -256,25 +256,137 @@ enum MascotMood {
     case happy, sad, eating, idle, worried
 }
 
+enum VoiceMode: String, CaseIterable, Identifiable {
+    case jarvis, robot
+    var id: String { rawValue }
+    var label: String { self == .jarvis ? "Jarvis (natural)" : "Robozinho (moderno)" }
+    var symbol: String { self == .jarvis ? "person.wave.2.fill" : "cpu" }
+}
+
 /// Voz do robô (opcional, desligada por padrão).
+/// Jarvis: a voz mais natural instalada no Mac, calma, com um leve eco de "sala".
+/// Robozinho: voz natural com um brilho metálico leve e tom mais alto, sem ficar forçado.
 @MainActor
 final class MascotVoice {
     static let shared = MascotVoice()
     private let synth = AVSpeechSynthesizer()
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let pitch = AVAudioUnitTimePitch()
+    private let metal = AVAudioUnitDelay()
+    private let room = AVAudioUnitReverb()
+    private var connectedFormat: AVAudioFormat?
+    private var pending: [AVAudioPCMBuffer] = []
+    private var generation = 0
 
     var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: "mascotVoice") }
         set { UserDefaults.standard.set(newValue, forKey: "mascotVoice") }
     }
 
+    var mode: VoiceMode {
+        get { VoiceMode(rawValue: UserDefaults.standard.string(forKey: "voiceMode") ?? "") ?? .jarvis }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "voiceMode") }
+    }
+
+    /// A melhor voz em português instalada (Premium > Melhorada > comum). Jarvis prefere voz masculina.
+    var bestVoice: AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "pt-BR" }
+        let wantMale = mode == .jarvis
+        return voices.max { a, b in score(a, wantMale) < score(b, wantMale) } ?? AVSpeechSynthesisVoice(language: "pt-BR")
+    }
+
+    /// true se só tem a voz básica (vale baixar uma voz Premium/Melhorada).
+    var onlyBasicVoice: Bool { (bestVoice?.quality.rawValue ?? 1) <= 1 }
+
+    private func score(_ v: AVSpeechSynthesisVoice, _ wantMale: Bool) -> Int {
+        var s = v.quality.rawValue * 10
+        if wantMale && v.gender == .male { s += 3 }
+        if v.name.lowercased().contains("eloquence") || v.identifier.lowercased().contains("eloquence") { s -= 20 }
+        return s
+    }
+
+    private init() {
+        engine.attach(player)
+        engine.attach(pitch)
+        engine.attach(metal)
+        engine.attach(room)
+    }
+
     func say(_ text: String, force: Bool = false) {
         guard enabled || force else { return }
+        generation += 1
+        let gen = generation
         synth.stopSpeaking(at: .immediate)
+        player.stop()
+        pending = []
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "pt-BR")
-        u.rate = 0.5
-        u.pitchMultiplier = 1.35
-        synth.speak(u)
+        u.voice = bestVoice
+        switch mode {
+        case .jarvis:
+            u.rate = 0.47
+            u.pitchMultiplier = 0.95
+            u.postUtteranceDelay = 0.1
+        case .robot:
+            u.rate = 0.52
+            u.pitchMultiplier = 1.1
+        }
+        synth.write(u) { [weak self] buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            DispatchQueue.main.async {
+                guard let self = self, gen == self.generation else { return }
+                if pcm.frameLength == 0 {
+                    self.play(self.pending)
+                    self.pending = []
+                } else {
+                    self.pending.append(pcm)
+                }
+            }
+        }
+    }
+
+    private func configure(_ format: AVAudioFormat) {
+        engine.stop()
+        engine.disconnectNodeOutput(player)
+        engine.disconnectNodeOutput(pitch)
+        engine.disconnectNodeOutput(metal)
+        engine.disconnectNodeOutput(room)
+        engine.connect(player, to: pitch, format: format)
+        engine.connect(pitch, to: metal, format: format)
+        engine.connect(metal, to: room, format: format)
+        engine.connect(room, to: engine.mainMixerNode, format: format)
+        connectedFormat = format
+    }
+
+    private func play(_ buffers: [AVAudioPCMBuffer]) {
+        guard let first = buffers.first else { return }
+        if connectedFormat != first.format { configure(first.format) }
+        switch mode {
+        case .jarvis:
+            pitch.pitch = -60
+            pitch.rate = 1
+            metal.wetDryMix = 0
+            room.loadFactoryPreset(.mediumRoom)
+            room.wetDryMix = 14
+        case .robot:
+            pitch.pitch = 280
+            pitch.rate = 1.04
+            metal.delayTime = 0.009
+            metal.feedback = 55
+            metal.lowPassCutoff = 9000
+            metal.wetDryMix = 32
+            room.loadFactoryPreset(.smallRoom)
+            room.wetDryMix = 6
+        }
+        if !engine.isRunning { try? engine.start() }
+        for b in buffers { player.scheduleBuffer(b, completionHandler: nil) }
+        player.play()
+    }
+
+    func openVoiceDownloads() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.universalaccess?SpeakableItems") {
+            NSWorkspace.shared.open(url)
+        }
     }
 }
 
