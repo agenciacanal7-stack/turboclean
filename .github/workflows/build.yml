@@ -43,6 +43,20 @@ jobs:
             ls -la /tmp/voz-$N.wav
           done
 
+      - name: Testar a voz dentro do app (não pode travar)
+        run: |
+          defaults write com.turboclean.app bootEnabled -bool false
+          defaults write com.turboclean.app tourDone -bool true
+          set +e
+          /Applications/TurboClean.app/Contents/MacOS/TurboClean -voiceSelfTest YES > /tmp/selftest.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 40); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          wait $PID; CODE=$?
+          cat /tmp/selftest.log | tail -5
+          echo "saída: $CODE"
+          grep -q VOICE_SELFTEST_OK /tmp/selftest.log
+          defaults delete com.turboclean.app voiceSelfTest 2>/dev/null || true
+
       - name: Captura de tela (opcional)
         continue-on-error: true
         run: |

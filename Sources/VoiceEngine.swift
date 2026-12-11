@@ -117,6 +117,14 @@ final class MascotVoice: ObservableObject {
         engine.attach(pitch)
         engine.attach(metal)
         engine.attach(room)
+        // Se a saída de áudio mudar (fone, caixa de som), o grafo é refeito com segurança.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.player.stop()
+                self.engine.stop()
+            }
+        }
     }
 
     func sample(_ v: VoiceChoice? = nil, effect e: VoiceEffect? = nil) {
@@ -237,22 +245,44 @@ final class MascotVoice: ObservableObject {
 
     // MARK: Efeitos
 
-    private func configure(_ format: AVAudioFormat) {
-        engine.stop()
-        engine.disconnectNodeOutput(player)
-        engine.disconnectNodeOutput(pitch)
-        engine.disconnectNodeOutput(metal)
-        engine.disconnectNodeOutput(room)
-        engine.connect(player, to: pitch, format: format)
-        engine.connect(pitch, to: metal, format: format)
-        engine.connect(metal, to: room, format: format)
-        engine.connect(room, to: engine.mainMixerNode, format: format)
-        connectedFormat = format
+    /// Formato fixo do grafo de áudio (estéreo, 44,1 kHz, float). Tudo é convertido para ele antes de tocar,
+    /// assim o grafo é ligado uma vez só e nunca muda de formato (era isso que derrubava o app).
+    private let graphFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+
+    private func configureOnce() {
+        guard connectedFormat == nil else { return }
+        engine.connect(player, to: pitch, format: graphFormat)
+        engine.connect(pitch, to: metal, format: graphFormat)
+        engine.connect(metal, to: room, format: graphFormat)
+        engine.connect(room, to: engine.mainMixerNode, format: graphFormat)
+        connectedFormat = graphFormat
+    }
+
+    private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        if buffer.format == graphFormat { return buffer }
+        guard buffer.frameLength > 0, let converter = AVAudioConverter(from: buffer.format, to: graphFormat) else { return nil }
+        let ratio = graphFormat.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
+        guard let out = AVAudioPCMBuffer(pcmFormat: graphFormat, frameCapacity: capacity) else { return nil }
+        var fed = false
+        var error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, inputStatus in
+            if fed {
+                inputStatus.pointee = .endOfStream
+                return nil
+            }
+            fed = true
+            inputStatus.pointee = .haveData
+            return buffer
+        }
+        guard status != .error, error == nil, out.frameLength > 0 else { return nil }
+        return out
     }
 
     private func play(_ buffers: [AVAudioPCMBuffer], effect fx: VoiceEffect) {
-        guard let first = buffers.first else { return }
-        if connectedFormat != first.format { configure(first.format) }
+        let converted = buffers.compactMap { convert($0) }
+        guard !converted.isEmpty else { return }
+        configureOnce()
         switch fx {
         case .natural:
             pitch.pitch = 0
@@ -279,8 +309,11 @@ final class MascotVoice: ObservableObject {
             room.loadFactoryPreset(.smallRoom)
             room.wetDryMix = 6
         }
-        if !engine.isRunning { try? engine.start() }
-        for b in buffers { player.scheduleBuffer(b, completionHandler: nil) }
+        if !engine.isRunning {
+            engine.prepare()
+            do { try engine.start() } catch { lastError = "Não consegui tocar o áudio."; return }
+        }
+        for b in converted { player.scheduleBuffer(b, completionHandler: nil) }
         player.play()
     }
 }

@@ -49,6 +49,17 @@ struct TurboCleanApp: App {
                     background.start()
                     achievements.attach(history)
                     ChiptunePlayer.shared.startIfEnabled()
+                    // Teste automático da voz (usado só no robô de testes): fala com os 3 efeitos e fecha.
+                    if UserDefaults.standard.bool(forKey: "voiceSelfTest") {
+                        let v = MascotVoice.shared
+                        v.say("Teste natural.", force: true, voice: .dii, effect: .natural)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { v.say("Teste Jarvis.", force: true, voice: .miro, effect: .jarvis) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { v.say("Teste robô.", force: true, voice: .system, effect: .robot) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 14) {
+                            print("VOICE_SELFTEST_OK")
+                            exit(0)
+                        }
+                    }
                 }
         }
         .windowStyle(.hiddenTitleBar)
