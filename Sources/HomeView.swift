@@ -14,68 +14,48 @@ struct HomeView: View {
         let volume = app.selectedVolume
         let score = healthScore(volume: volume, junk: junk)
         ZStack {
-            SynthwaveBackground(theme: theme)
-                .opacity(0.55)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    ScreenHeader(theme: theme, title: "Painel", subtitle: "Saúde do seu Mac em tempo real", symbol: "gauge.with.dots.needle.67percent")
+                    HStack {
+                        ScreenHeader(theme: theme, title: "Painel", subtitle: "Saúde do seu Mac em tempo real", symbol: "gauge.with.dots.needle.67percent")
+                        HelpButton(theme: theme, text: "Velocímetro: nota de 0 a 100 do Mac (espaço livre + lixo).\nHolograma: o disco. Roxo = arquivos e apps, rosa = lixo, o resto está livre.\nChefão do Lixo: a vida dele é o lixo encontrado. Limpe para derrotá-lo!\nTURBO: 1) analisa, 2) você revisa, 3) limpa.\nClique no robô para ganhar dicas.")
+                    }
                     VolumePicker()
 
                     HStack(alignment: .top, spacing: 20) {
                         // Velocímetro
-                        VStack(spacing: 8) {
-                            Text("SAÚDE DO MAC")
-                                .font(.mono(12, .bold))
-                                .foregroundColor(theme.dim)
+                        VStack(spacing: 4) {
                             SpeedometerGauge(theme: theme, value: score, label: healthLabel(score))
                                 .frame(width: 260, height: 220)
-                            Text(junk == nil ? "Faça uma análise para a nota ficar exata" : "Nota baseada no espaço livre e no lixo encontrado")
-                                .font(.mono(10))
-                                .foregroundColor(theme.dim)
-                                .multilineTextAlignment(.center)
                         }
-                        .padding(18)
+                        .padding(14)
                         .frame(maxWidth: .infinity)
                         .neonPanel(theme)
+                        .help(junk == nil ? "Saúde do Mac. Faça uma análise para a nota ficar exata." : "Saúde do Mac: espaço livre + lixo encontrado.")
 
-                        // Anel do disco
-                        VStack(spacing: 12) {
-                            Text("OCUPAÇÃO DO DISCO")
-                                .font(.mono(12, .bold))
-                                .foregroundColor(theme.dim)
+                        // Holograma do disco
+                        VStack(spacing: 6) {
                             if let volume = volume {
                                 let junkBytes = junk ?? 0
-                                let usedOther = max(0, volume.used - junkBytes)
-                                ZStack {
-                                    RingChart(segments: [
-                                        RingSegment(label: "Usado", value: Double(usedOther), color: theme.accent),
-                                        RingSegment(label: "Lixo", value: Double(junkBytes), color: theme.secondary),
-                                        RingSegment(label: "Livre", value: Double(volume.free), color: theme.primary),
-                                    ])
-                                    VStack(spacing: 2) {
-                                        Text("\(Int((volume.freeFraction * 100).rounded()))%")
-                                            .font(.mono(30, .black))
-                                            .foregroundColor(theme.text)
-                                        Text("LIVRE")
-                                            .font(.mono(10, .bold))
-                                            .foregroundColor(theme.dim)
-                                    }
-                                }
-                                .frame(width: 180, height: 180)
-                                VStack(alignment: .leading, spacing: 5) {
-                                    legend(theme.accent, "Arquivos e apps", formatBytes(usedOther))
-                                    legend(theme.secondary, "Lixo encontrado", junk == nil ? "analise" : formatBytes(junkBytes))
-                                    legend(theme.primary, "Livre", formatBytes(volume.free))
+                                let usedFraction = 1 - volume.freeFraction
+                                let junkFraction = volume.total > 0 ? Double(junkBytes) / Double(volume.total) : 0
+                                HologramDisk(theme: theme, usedFraction: usedFraction, junkFraction: junkFraction, size: 190)
+                                HStack(spacing: 16) {
+                                    chip(theme.primary, "circle.fill", formatBytes(volume.free), "Livre")
+                                    chip(theme.secondary, "trash.circle.fill", junk == nil ? "?" : formatBytes(junkBytes), "Lixo")
+                                    chip(theme.accent, "internaldrive.fill", formatBytes(max(0, volume.used - junkBytes)), "Arquivos e apps")
                                 }
                             }
                         }
-                        .padding(18)
+                        .padding(14)
                         .frame(maxWidth: .infinity)
                         .neonPanel(theme, color: theme.secondary)
                     }
 
-                    // Botão TURBO
-                    HStack(spacing: 20) {
+                    // Chefão + TURBO + robô
+                    HStack(spacing: 18) {
+                        BossView(theme: theme, junk: junk)
+                            .frame(maxWidth: .infinity)
                         Button {
                             SoundFX.shared.play(.turbo)
                             app.section = .clean
@@ -85,23 +65,17 @@ struct HomeView: View {
                                 Image(systemName: "bolt.fill")
                                 Text("TURBO")
                             }
-                            .frame(minWidth: 220)
+                            .frame(minWidth: 180)
                         }
                         .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true, big: true))
                         .disabled(cleaner.isBusy)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Análise e limpeza rápida")
-                                .font(.mono(14, .bold))
-                                .foregroundColor(theme.text)
-                            Text("Procura caches, temporários, logs e Lixeira no disco escolhido. Você revisa antes de apagar.")
-                                .font(.mono(11))
-                                .foregroundColor(theme.dim)
-                        }
+                        .help("Analisa o disco escolhido. Você revisa antes de apagar.")
                     }
                     .padding(18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .neonPanel(theme, color: theme.secondary)
+                    .neonPanel(theme, color: theme.danger)
+
+                    MascotView(theme: theme, mood: mood, message: mascotMessage)
+                        .padding(.horizontal, 6)
 
                     // Lixeira
                     HStack(spacing: 16) {
@@ -110,12 +84,7 @@ struct HomeView: View {
                             .foregroundColor(theme.danger)
                             .neonGlow(theme.danger, radius: 5)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Lixeira")
-                                .font(.mono(14, .bold))
-                                .foregroundColor(theme.text)
-                            Text(cleaner.trashSize.map { "\(formatBytes($0)) ocupando espaço" } ?? "Esvazie com um clique para liberar espaço de verdade")
-                                .font(.mono(11))
-                                .foregroundColor(theme.dim)
+                            ArcadeNumber(bytes: cleaner.trashSize, color: theme.danger, height: 22)
                             if let msg = cleaner.trashMessage {
                                 Text(msg).font(.mono(10)).foregroundColor(theme.primary)
                             }
@@ -126,13 +95,6 @@ struct HomeView: View {
                     .padding(16)
                     .neonPanel(theme, color: theme.danger, glow: false)
                     .onAppear { cleaner.refreshTrashSize() }
-
-                    // Como funciona
-                    HStack(spacing: 12) {
-                        howTo(theme, "1", "ANALISAR", "Clique em TURBO. Ele varre o disco atrás de lixo.", "magnifyingglass")
-                        howTo(theme, "2", "REVISAR", "O lixo seguro já vem marcado. O resto, você decide.", "checklist")
-                        howTo(theme, "3", "LIMPAR", "Um clique e pronto. Ele mostra quanto liberou.", "bolt.fill")
-                    }
 
                     if !cleaner.fullDiskAccess {
                         HStack(spacing: 12) {
@@ -150,17 +112,52 @@ struct HomeView: View {
                         .neonPanel(theme, color: theme.danger, glow: false)
                     }
 
-                    // Placar
+                    // Placar de fliperama
                     HStack(spacing: 14) {
-                        stat(theme, "LIBERADO NO TOTAL", formatBytes(history.totalFreed), "arrow.down.circle")
-                        stat(theme, "ARQUIVOS ORGANIZADOS", "\(history.filesOrganized)", "folder")
-                        stat(theme, "LIMPEZAS FEITAS", "\(history.entries.filter { $0.kind == .clean }.count)", "sparkles")
-                        stat(theme, "ÚLTIMA ANÁLISE", cleaner.lastScanDate.map { formatDate($0) } ?? "—", "clock")
+                        arcadeStat(theme, "arrow.down.circle.fill", "Liberado no total") { ArcadeNumber(bytes: history.totalFreed, color: theme.primary, height: 24) }
+                        arcadeStat(theme, "folder.fill", "Arquivos organizados") { SevenSegmentText(text: "\(min(history.filesOrganized, 99999))", color: theme.secondary, height: 24) }
+                        arcadeStat(theme, "sparkles", "Limpezas feitas") { SevenSegmentText(text: "\(history.entries.filter { $0.kind == .clean }.count)", color: theme.accent, height: 24) }
                     }
                 }
                 .padding(26)
             }
         }
+    }
+
+    private var mood: MascotMood {
+        if cleaner.isScanning { return .eating }
+        guard let j = junk else { return .idle }
+        if j > 3_000_000_000 { return .sad }
+        if j > 800_000_000 { return .worried }
+        return .happy
+    }
+
+    private var mascotMessage: String {
+        if cleaner.isScanning { return "Nhac nhac... procurando lixo!" }
+        guard let j = junk else { return "Aperte TURBO e eu acho o lixo pra você!" }
+        if j > 3_000_000_000 { return "Socorro! \(formatBytes(j)) de lixo. Vamos derrotar esse chefão?" }
+        if j > 800_000_000 { return "Tem \(formatBytes(j)) de lixo. Bora limpar?" }
+        return "Mac turbinado! Tá tudo limpinho."
+    }
+
+    private func chip(_ color: Color, _ symbol: String, _ value: String, _ help: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .bold)).foregroundColor(color).neonGlow(color, radius: 4)
+            Text(value).font(.mono(12, .black)).foregroundColor(app.theme.text).lineLimit(1)
+        }
+        .help(help)
+    }
+
+    private func arcadeStat<V: View>(_ theme: Theme, _ symbol: String, _ help: String, @ViewBuilder value: () -> V) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 22, weight: .bold)).foregroundColor(theme.primary).neonGlow(theme.primary, radius: 4)
+            value()
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonPanel(theme, glow: false)
+        .help(help)
     }
 
     private func howTo(_ theme: Theme, _ n: String, _ title: String, _ text: String, _ symbol: String) -> some View {

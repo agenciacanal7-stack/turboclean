@@ -30,6 +30,8 @@ enum Source: Sendable {
     case containerCaches(URL)
     /// Apps (.app) nesta pasta que não são abertos há muitos dias.
     case unusedApps(URL, days: Int)
+    /// Pastas "Render Files" dentro das bibliotecas do Final Cut (.fcpbundle) nesta pasta.
+    case finalCutRenders(URL)
 }
 
 struct CategoryDefinition: Sendable {
@@ -294,6 +296,25 @@ enum CategoryCatalog {
             ),
 
             // MARK: Revise antes
+            CategoryDefinition(
+                id: "creative",
+                title: "Caches de criação",
+                detail: "Render e prévias que Premiere, After Effects, Media Encoder, Final Cut e Lightroom criam para ir mais rápido. Seus projetos e fotos não são tocados: os programas recriam tudo quando precisarem. Feche os programas antes.",
+                symbol: "paintbrush.pointed.fill",
+                sources: [
+                    .childrenOf(appSupport.appendingPathComponent("Adobe/Common/Media Cache Files", isDirectory: true)),
+                    .childrenOf(appSupport.appendingPathComponent("Adobe/Common/Media Cache", isDirectory: true)),
+                    .childrenOf(appSupport.appendingPathComponent("Adobe/Common/Peak Files", isDirectory: true)),
+                    .childrenOf(appSupport.appendingPathComponent("Adobe/Common/PTX", isDirectory: true)),
+                    .finalCutRenders(home.appendingPathComponent("Movies", isDirectory: true)),
+                    .foldersNamed(home.appendingPathComponent("Pictures", isDirectory: true), names: ["* Previews.lrdata"], maxDepth: 4),
+                ],
+                group: .review,
+                personal: true,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true,
+                ownerBundleIDs: ["com.adobe.premierepro", "com.adobe.aftereffects", "com.adobe.ame", "com.apple.finalcut", "com.adobe.lightroomclassiccc7", "com.adobe.photoshop"]
+            ),
             CategoryDefinition(
                 id: "installers",
                 title: "Instaladores antigos",

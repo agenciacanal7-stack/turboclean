@@ -156,25 +156,32 @@ final class OrganizerStore: ObservableObject {
 
     func buildPlan() {
         guard let folder = folder else { plan = []; return }
+        plan = Self.computePlan(folder: folder, mode: mode, rules: rules, unmatchedToOthers: unmatchedToOthers, minAge: 0)
+        excluded = []
+    }
+
+    /// Arquivos soltos (só no primeiro nível) da pasta e para onde cada um vai.
+    static func computePlan(folder: URL, mode: OrganizeMode, rules: [SubjectRule], unmatchedToOthers: Bool, minAge: TimeInterval) -> [PlannedMove] {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey, .isHiddenKey]
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        let now = Date()
         var result: [PlannedMove] = []
         for file in files {
             guard let v = try? file.resourceValues(forKeys: Set(keys)),
                   v.isRegularFile == true, v.isSymbolicLink != true, v.isPackage != true, v.isHidden != true else { continue }
             // Ignora downloads em andamento.
             let ext = file.pathExtension.lowercased()
-            if ["download", "crdownload", "part", "partial"].contains(ext) { continue }
+            if ["download", "crdownload", "part", "partial", "tmp"].contains(ext) { continue }
+            if minAge > 0, let mod = v.contentModificationDate, now.timeIntervalSince(mod) < minAge { continue }
             let date = v.creationDate ?? v.contentModificationDate ?? Date()
-            guard let destination = destinationFor(file: file, date: date) else { continue }
+            guard let destination = destinationFor(file: file, date: date, mode: mode, rules: rules, unmatchedToOthers: unmatchedToOthers) else { continue }
             result.append(PlannedMove(id: file.path, source: file, destination: destination, size: Int64(v.fileSize ?? 0)))
         }
-        plan = result.sorted { $0.source.lastPathComponent.localizedStandardCompare($1.source.lastPathComponent) == .orderedAscending }
-        excluded = []
+        return result.sorted { $0.source.lastPathComponent.localizedStandardCompare($1.source.lastPathComponent) == .orderedAscending }
     }
 
-    private func destinationFor(file: URL, date: Date) -> String? {
+    static func destinationFor(file: URL, date: Date, mode: OrganizeMode, rules: [SubjectRule], unmatchedToOthers: Bool) -> String? {
         switch mode {
         case .type:
             return Self.typeFolder(for: file.pathExtension.lowercased())
@@ -196,22 +203,15 @@ final class OrganizerStore: ObservableObject {
         }
     }
 
-    // MARK: - Aplicar
-
-    func apply(history: HistoryStore, protected: [String]) {
-        guard let folder = folder, !isWorking else { return }
-        let moves = activeMoves
-        guard !moves.isEmpty else { return }
-        isWorking = true
+    /// Move os arquivos. Só mexe em arquivos que estão diretamente dentro da pasta.
+    static func perform(_ moves: [PlannedMove], in folder: URL, protected: [String]) -> (records: [MoveRecord], created: [String], failures: Int) {
         let fm = FileManager.default
         var records: [MoveRecord] = []
         var createdFolders: [String] = []
         var failures = 0
         let root = folder.standardizedFileURL.path
-
         for move in moves {
             let source = move.source.standardizedFileURL
-            // Segurança: só arquivos que estão diretamente dentro da pasta escolhida.
             guard source.deletingLastPathComponent().path == root,
                   !protected.contains(where: { source.path == $0 || source.path.hasPrefix($0 + "/") }),
                   fm.fileExists(atPath: source.path) else {
@@ -238,21 +238,31 @@ final class OrganizerStore: ObservableObject {
                 failures += 1
             }
         }
+        return (records, createdFolders, failures)
+    }
 
+    // MARK: - Aplicar
+
+    func apply(history: HistoryStore, protected: [String]) {
+        guard let folder = folder, !isWorking else { return }
+        let moves = activeMoves
+        guard !moves.isEmpty else { return }
+        isWorking = true
+        let result = Self.perform(moves, in: folder, protected: protected)
         let folderCount = Set(moves.map { $0.destination }).count
-        if !records.isEmpty {
+        if !result.records.isEmpty {
             history.add(HistoryEntry(
                 date: Date(), kind: .organize,
                 title: "Organizou \(folder.lastPathComponent) (\(mode.title.lowercased()))",
-                detail: "\(records.count) arquivos em \(folderCount) pastas",
+                detail: "\(result.records.count) arquivos em \(folderCount) pastas",
                 bytes: moves.reduce(0) { $0 + $1.size },
-                moves: records,
-                createdFolders: createdFolders
+                moves: result.records,
+                createdFolders: result.created
             ))
         }
-        message = failures == 0
-            ? "Pronto! \(records.count) arquivos organizados em \(folderCount) pastas. Dá para desfazer no Histórico."
-            : "\(records.count) arquivos organizados. \(failures) não puderam ser movidos (talvez estejam abertos)."
+        message = result.failures == 0
+            ? "Pronto! \(result.records.count) arquivos organizados em \(folderCount) pastas. Dá para desfazer no Histórico."
+            : "\(result.records.count) arquivos organizados. \(result.failures) não puderam ser movidos (talvez estejam abertos)."
         isWorking = false
         buildPlan()
     }

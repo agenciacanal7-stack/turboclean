@@ -6,6 +6,7 @@ struct OrganizerView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var organizer: OrganizerStore
     @EnvironmentObject var history: HistoryStore
+    @EnvironmentObject var background: BackgroundService
     @State private var isTargeted = false
     @State private var showRules = false
     @State private var showConfirm = false
@@ -80,6 +81,8 @@ struct OrganizerView: View {
                     if organizer.folder != nil {
                         preview(theme)
                     }
+
+                    autoSection(theme)
                 }
                 .padding(26)
             }
@@ -243,6 +246,97 @@ struct OrganizerView: View {
                 .neonPanel(theme, color: theme.secondary, glow: false)
             }
         }
+    }
+
+    // MARK: - Organização automática
+
+    private func autoSection(_ theme: Theme) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.horizontal.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundColor(theme.secondary)
+                    .neonGlow(theme.secondary, radius: 5)
+                Text("ORGANIZAÇÃO AUTOMÁTICA")
+                    .font(.mono(13, .black))
+                    .foregroundColor(theme.secondary)
+                HelpButton(theme: theme, text: "Escolha pastas, SSDs ou HDs para o TurboClean vigiar. A cada 5 minutos, em segundo plano, ele arruma os arquivos soltos no primeiro nível da pasta (por tipo, data ou assunto). Ele não mexe dentro de subpastas que já existem, não apaga nada, e tudo pode ser desfeito no Histórico. Arquivos mexidos nos últimos 2 minutos esperam a próxima rodada.")
+                Spacer()
+                Menu {
+                    Button("Escolher pasta…") {
+                        if let url = app.chooseFolder(message: "Qual pasta o TurboClean deve manter organizada?") {
+                            addWatched(url)
+                        }
+                    }
+                    if let current = organizer.folder {
+                        Button("Pasta atual: \(current.lastPathComponent)") { addWatched(current) }
+                    }
+                    Divider()
+                    ForEach(app.volumes.filter { !$0.isRoot }) { v in
+                        Button("Disco: \(v.name)") { addWatched(v.url) }
+                    }
+                    let home = FileManager.default.homeDirectoryForCurrentUser
+                    Button("Downloads") { addWatched(home.appendingPathComponent("Downloads")) }
+                    Button("Mesa") { addWatched(home.appendingPathComponent("Desktop")) }
+                } label: {
+                    Label("Vigiar pasta ou disco", systemImage: "plus.circle.fill")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            if background.watched.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "eye.slash").foregroundColor(theme.dim)
+                    Text("Nenhuma pasta vigiada").font(.mono(11)).foregroundColor(theme.dim)
+                }
+            }
+            ForEach($background.watched) { $folder in
+                HStack(spacing: 12) {
+                    Image(systemName: folder.path.hasPrefix("/Volumes/") ? "externaldrive.fill" : "folder.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(folder.enabled ? theme.primary : theme.dim)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folder.url.lastPathComponent).font(.mono(12, .bold)).foregroundColor(theme.text)
+                        Text((folder.path as NSString).abbreviatingWithTildeInPath).font(.mono(9)).foregroundColor(theme.dim).lineLimit(1)
+                    }
+                    Spacer()
+                    Picker("", selection: $folder.mode) {
+                        ForEach(OrganizeMode.allCases) { m in
+                            Label(m.title, systemImage: m.symbol).tag(m.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                    Toggle("", isOn: $folder.enabled).toggleStyle(.switch).labelsHidden()
+                    Button {
+                        background.watched.removeAll { $0.id == folder.id }
+                    } label: { Image(systemName: "minus.circle.fill") }
+                    .buttonStyle(.borderless)
+                    .foregroundColor(theme.danger)
+                }
+                .padding(10)
+                .neonPanel(theme, color: folder.enabled ? theme.primary : theme.dim, glow: false)
+            }
+            if !background.watched.isEmpty {
+                Button {
+                    SoundFX.shared.play(.whoosh)
+                    background.organizeWatched()
+                } label: { Label("Organizar agora", systemImage: "arrow.triangle.2.circlepath") }
+                .buttonStyle(NeonButtonStyle(color: theme.secondary))
+            }
+        }
+        .padding(16)
+        .neonPanel(theme, color: theme.secondary, glow: false)
+    }
+
+    private func addWatched(_ url: URL) {
+        if let problem = organizer.validate(url) {
+            organizer.errorMessage = problem
+            SoundFX.shared.play(.error)
+            return
+        }
+        SoundFX.shared.play(.found)
+        background.addWatched(url, mode: organizer.mode)
     }
 
     private func footer(_ theme: Theme) -> some View {

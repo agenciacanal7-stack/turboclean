@@ -26,34 +26,64 @@ func healthLabel(_ score: Double) -> String {
 struct RootView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
+    @State private var sidebarOpen = false
+
+    static let collapsedWidth: CGFloat = 72
 
     var body: some View {
         let theme = app.theme
-        ZStack {
+        ZStack(alignment: .leading) {
             theme.background.ignoresSafeArea()
+            LiveBackground(theme: theme, kind: app.themeKind)
+                .opacity(0.45)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             HStack(spacing: 0) {
-                SidebarView()
+                Color.clear.frame(width: Self.collapsedWidth + 1)
+                ZStack {
+                    Group {
+                        switch app.section {
+                        case .home: HomeView()
+                        case .clean: CleanView()
+                        case .organizer: OrganizerView()
+                        case .large: LargeFilesView()
+                        case .history: HistoryView()
+                        case .settings: SettingsView()
+                        case .similar: SimilarMediaView()
+                        case .diskmap: DiskMapView()
+                        case .monitor: MonitorView()
+                        case .diskhealth: DiskHealthView()
+                        case .startup: StartupView()
+                        case .uninstaller: UninstallerView()
+                        case .arcade: ArcadeView()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    PixelTransition(theme: theme, trigger: AnyHashable(app.section))
+                }
+            }
+            // Menu lateral estilo nave: só ícones, abre ao passar o mouse.
+            HStack(spacing: 0) {
+                SidebarView(expanded: sidebarOpen)
+                    .frame(width: sidebarOpen ? 232 : Self.collapsedWidth)
                 Rectangle()
                     .fill(theme.primary.opacity(0.35))
                     .frame(width: 1)
                     .neonGlow(theme.primary, radius: 4)
-                Group {
-                    switch app.section {
-                    case .home: HomeView()
-                    case .clean: CleanView()
-                    case .organizer: OrganizerView()
-                    case .large: LargeFilesView()
-                    case .history: HistoryView()
-                    case .settings: SettingsView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .shadow(color: .black.opacity(sidebarOpen ? 0.6 : 0), radius: 20)
+            .onHover { inside in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { sidebarOpen = inside }
             }
             if cleaner.isCleaning {
                 CleaningOverlay()
                     .transition(.opacity)
             }
-            ScanlinesOverlay().ignoresSafeArea()
+            ScanlinesOverlay().ignoresSafeArea().allowsHitTesting(false)
+            if app.themeKind == .crt {
+                CRTOverlay().ignoresSafeArea().allowsHitTesting(false)
+            }
+            AchievementToastView()
             if app.showTour && !app.showBoot {
                 TourView()
                     .transition(.opacity)
@@ -70,8 +100,17 @@ struct RootView: View {
         .frame(minWidth: 980, minHeight: 680)
         .preferredColorScheme(.dark)
         .tint(theme.primary)
+        .onAppear { updateDock() }
+        .onChange(of: cleaner.totalSize) { _ in updateDock() }
+        .onChange(of: cleaner.isCleaning) { _ in updateDock() }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didMountNotification)) { _ in app.refreshVolumes() }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didUnmountNotification)) { _ in app.refreshVolumes() }
+    }
+
+    private func updateDock() {
+        let root = app.volumes.first(where: { $0.isRoot })
+        let junk: Int64? = cleaner.scannedVolumeID == root?.id ? cleaner.totalSize : nil
+        DockIcon.update(score: healthScore(volume: root, junk: junk))
     }
 }
 
@@ -80,84 +119,133 @@ struct RootView: View {
 struct SidebarView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
+    let expanded: Bool
 
     var body: some View {
         let theme = app.theme
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 TurbineView(theme: theme, speed: cleaner.isBusy ? 0.9 : 0.08, size: 40)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("TURBO")
-                        .font(.mono(18, .black))
-                        .foregroundColor(theme.primary)
-                    + Text("CLEAN")
-                        .font(.mono(18, .black))
-                        .foregroundColor(theme.secondary)
-                    Text("v1.2 // MAC MINI M1")
-                        .font(.mono(9))
-                        .foregroundColor(theme.dim)
+                if expanded {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("TURBO")
+                            .font(.mono(18, .black))
+                            .foregroundColor(theme.primary)
+                        + Text("CLEAN")
+                            .font(.mono(18, .black))
+                            .foregroundColor(theme.secondary)
+                        Text("v1.2 // MAC MINI M1")
+                            .font(.mono(9))
+                            .foregroundColor(theme.dim)
+                    }
+                    .fixedSize()
+                    .transition(.opacity)
                 }
             }
             .neonGlow(theme.primary, radius: 3)
-            .padding(.bottom, 22)
             .padding(.top, 8)
 
-            ForEach(AppSection.allCases) { section in
-                let selected = app.section == section
-                Button {
-                    if app.section != section { SoundFX.shared.play(.click) }
-                    app.section = section
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: section.symbol)
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 22)
-                        Text(section.title)
-                            .font(.mono(13, selected ? .bold : .regular))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .foregroundColor(selected ? theme.background : theme.text)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(selected ? theme.primary : Color.clear)
-                    )
-                    .shadow(color: selected ? theme.primary.opacity(0.8) : .clear, radius: 8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+            XPBar(theme: theme, compact: !expanded)
+                .padding(.vertical, 6)
+                .onTapGesture { app.section = .arcade }
 
-            Spacer()
-
-            if let volume = app.selectedVolume {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("DISCO: \(volume.name.uppercased())")
-                        .font(.mono(10, .bold))
-                        .foregroundColor(theme.dim)
-                        .lineLimit(1)
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(theme.dim.opacity(0.25))
-                            Capsule()
-                                .fill(LinearGradient(colors: [theme.primary, theme.secondary], startPoint: .leading, endPoint: .trailing))
-                                .frame(width: geo.size.width * CGFloat(1 - volume.freeFraction))
-                                .neonGlow(theme.secondary, radius: 4)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(AppSection.groups, id: \.title) { group in
+                        if !group.title.isEmpty {
+                            if expanded {
+                                Text(group.title)
+                                    .font(.mono(9, .bold))
+                                    .foregroundColor(theme.dim)
+                                    .padding(.top, 8)
+                                    .padding(.leading, 10)
+                                    .fixedSize()
+                            } else {
+                                Rectangle().fill(theme.dim.opacity(0.3)).frame(width: 24, height: 1)
+                                    .padding(.vertical, 6).padding(.leading, 9)
+                            }
+                        }
+                        ForEach(group.sections) { section in
+                            sidebarButton(section, theme: theme)
                         }
                     }
-                    .frame(height: 8)
-                    Text("\(formatBytes(volume.free)) livres")
-                        .font(.mono(11, .bold))
-                        .foregroundColor(theme.text)
                 }
-                .padding(12)
-                .neonPanel(theme, glow: false)
+            }
+
+            Spacer(minLength: 4)
+
+            if let volume = app.selectedVolume {
+                if expanded {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(volume.name.uppercased(), systemImage: volume.symbol)
+                            .font(.mono(10, .bold))
+                            .foregroundColor(theme.dim)
+                            .lineLimit(1)
+                        NeonProgressBar(theme: theme, value: 1 - volume.freeFraction)
+                            .frame(height: 8)
+                        Text("\(formatBytes(volume.free)) livres")
+                            .font(.mono(11, .bold))
+                            .foregroundColor(theme.text)
+                    }
+                    .padding(10)
+                    .neonPanel(theme, glow: false)
+                } else {
+                    // Medidor vertical do disco
+                    VStack(spacing: 4) {
+                        ZStack(alignment: .bottom) {
+                            Capsule().fill(theme.dim.opacity(0.25))
+                            Capsule()
+                                .fill(LinearGradient(colors: [theme.primary, theme.secondary], startPoint: .bottom, endPoint: .top))
+                                .frame(height: 70 * CGFloat(1 - volume.freeFraction))
+                                .neonGlow(theme.secondary, radius: 4)
+                        }
+                        .frame(width: 10, height: 70)
+                        Text("\(Int((volume.freeFraction * 100).rounded()))%")
+                            .font(.mono(9, .bold))
+                            .foregroundColor(theme.text)
+                    }
+                    .frame(width: 40)
+                    .help("\(volume.name): \(formatBytes(volume.free)) livres")
+                }
             }
         }
-        .padding(16)
-        .frame(width: 236)
-        .background(theme.panel.opacity(0.55))
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(theme.panel.opacity(expanded ? 0.97 : 0.6))
+        .clipped()
+    }
+
+    private func sidebarButton(_ section: AppSection, theme: Theme) -> some View {
+        let selected = app.section == section
+        return Button {
+            if app.section != section { SoundFX.shared.play(.click) }
+            app.section = section
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 24, height: 24)
+                if expanded {
+                    Text(section.title)
+                        .font(.mono(12, selected ? .bold : .regular))
+                        .lineLimit(1)
+                        .fixedSize()
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .foregroundColor(selected ? theme.background : theme.text)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? theme.primary : Color.clear)
+            )
+            .shadow(color: selected ? theme.primary.opacity(0.8) : .clear, radius: 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(section.title)
     }
 }
 
@@ -216,6 +304,7 @@ struct BootView: View {
     let onFinish: () -> Void
     @State private var visibleLines = 0
     @State private var cursorOn = true
+    @State private var showCartridge = true
 
     private let lines = [
         "TURBOCLEAN OS v1.2  (C) 2026",
@@ -232,6 +321,10 @@ struct BootView: View {
         let theme = app.theme
         ZStack {
             theme.background.opacity(0.97).ignoresSafeArea()
+            if showCartridge {
+                CartridgeIntro(theme: theme)
+                    .transition(.scale(scale: 1.6).combined(with: .opacity))
+            } else {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(0..<min(visibleLines, lines.count), id: \.self) { i in
                     Text(lines[i])
@@ -249,10 +342,13 @@ struct BootView: View {
                     .foregroundColor(theme.dim)
             }
             .frame(width: 480, alignment: .leading)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture { onFinish() }
         .task {
+            try? await Task.sleep(nanoseconds: 1_300_000_000)
+            withAnimation(.easeIn(duration: 0.3)) { showCartridge = false }
             for i in 1...lines.count {
                 try? await Task.sleep(nanoseconds: 170_000_000)
                 visibleLines = i
@@ -286,10 +382,13 @@ struct CelebrationView: View {
             ConfettiView(colors: [theme.primary, theme.secondary, theme.accent, theme.danger, .white])
                 .ignoresSafeArea()
             VStack(spacing: 18) {
-                Text("MISSÃO CUMPRIDA!")
-                    .font(.mono(16, .bold))
-                    .foregroundColor(theme.secondary)
-                    .neonGlow(theme.secondary)
+                GlitchText(text: "STAGE CLEAR!", font: .mono(40, .black), color: theme.secondary, theme: theme, intensity: 0.8)
+                    .scaleEffect(appear ? 1 : 2.5)
+                    .opacity(appear ? 1 : 0)
+                Text("MISSÃO CUMPRIDA · +\(AchievementStore.xp(for: HistoryEntry(date: Date(), kind: .clean, title: "", detail: "", bytes: report.freed + report.movedToTrash))) XP")
+                    .font(.mono(13, .bold))
+                    .foregroundColor(theme.primary)
+                    .neonGlow(theme.primary)
                 Text("Você liberou")
                     .font(.mono(14))
                     .foregroundColor(theme.text)

@@ -47,6 +47,13 @@ jobs:
           sleep 40
           screencapture -x build/screenshot-limpeza.png || true
           pkill -x TurboClean || true
+          for S in arcade monitor startup; do
+            sleep 2
+            open /Applications/TurboClean.app --args -startSection $S
+            sleep 10
+            screencapture -x build/screenshot-$S.png || true
+            pkill -x TurboClean || true
+          done
 
       - uses: actions/upload-artifact@v4
         with:

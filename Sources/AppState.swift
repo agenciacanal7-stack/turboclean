@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Seções do menu lateral
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, clean, organizer, large, history, settings
+    case home, clean, large, similar, diskmap, organizer, monitor, diskhealth, startup, uninstaller, arcade, history, settings
 
     var id: String { rawValue }
 
@@ -12,8 +12,15 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "Início"
         case .clean: return "Limpeza"
-        case .organizer: return "Organizador"
         case .large: return "Grandes e Duplicados"
+        case .similar: return "Fotos Parecidas"
+        case .diskmap: return "Mapa do Disco"
+        case .organizer: return "Organizador"
+        case .monitor: return "Monitor ao Vivo"
+        case .diskhealth: return "Saúde do Disco"
+        case .startup: return "Inicialização"
+        case .uninstaller: return "Desinstalador"
+        case .arcade: return "Fliperama"
         case .history: return "Histórico"
         case .settings: return "Ajustes"
         }
@@ -23,12 +30,27 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "gauge.with.dots.needle.67percent"
         case .clean: return "sparkles"
-        case .organizer: return "folder.badge.gearshape"
         case .large: return "doc.on.doc"
+        case .similar: return "photo.stack"
+        case .diskmap: return "chart.pie"
+        case .organizer: return "folder.badge.gearshape"
+        case .monitor: return "waveform.path.ecg"
+        case .diskhealth: return "stethoscope"
+        case .startup: return "power"
+        case .uninstaller: return "xmark.app"
+        case .arcade: return "gamecontroller.fill"
         case .history: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
         }
     }
+
+    static let groups: [(title: String, sections: [AppSection])] = [
+        ("", [.home]),
+        ("LIMPEZA", [.clean, .large, .similar, .diskmap]),
+        ("ORGANIZAR", [.organizer]),
+        ("DESEMPENHO", [.monitor, .diskhealth, .startup, .uninstaller]),
+        ("MISSÕES", [.arcade, .history, .settings]),
+    ]
 }
 
 // MARK: - Discos
@@ -222,9 +244,13 @@ final class HistoryStore: ObservableObject {
         entries.filter { $0.kind == .organize && !$0.undone }.reduce(0) { $0 + $1.moves.count }
     }
 
+    /// Avisa as conquistas/XP a cada nova ação.
+    var onAdd: ((HistoryEntry) -> Void)?
+
     func add(_ entry: HistoryEntry) {
         entries.insert(entry, at: 0)
         save()
+        onAdd?(entry)
     }
 
     func undo(_ entry: HistoryEntry) {

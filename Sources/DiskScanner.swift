@@ -172,7 +172,7 @@ enum DiskScanner {
                         }
                     }
                     if depth >= maxDepth { enumerator.skipDescendants() }
-                    guard names.contains(dirURL.lastPathComponent) else { continue }
+                    guard nameMatches(dirURL.lastPathComponent, names) else { continue }
                     guard let v = try? dirURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
                           v.isDirectory == true, v.isSymbolicLink != true else { continue }
                     enumerator.skipDescendants()
@@ -185,6 +185,20 @@ enum DiskScanner {
                     items.append(CleanItem(
                         id: dirURL.path, url: dirURL, name: "\(appName) · \(dirURL.lastPathComponent)",
                         subtitle: abbreviated(dirURL), size: size,
+                        inUse: def.ownerBundleIDs.contains { runningBundleIDs.contains($0) }
+                    ))
+                }
+
+            case let .finalCutRenders(root):
+                for render in finalCutRenderFolders(in: root) where !seen.contains(render.path) {
+                    let size = allocatedSize(of: render)
+                    guard size > 0 else { continue }
+                    seen.insert(render.path)
+                    let library = render.pathComponents.first(where: { $0.hasSuffix(".fcpbundle") }) ?? "Final Cut"
+                    items.append(CleanItem(
+                        id: render.path, url: render,
+                        name: "Final Cut · \((library as NSString).deletingPathExtension) · \(render.deletingLastPathComponent().lastPathComponent)",
+                        subtitle: abbreviated(render), size: size,
                         inUse: def.ownerBundleIDs.contains { runningBundleIDs.contains($0) }
                     ))
                 }
@@ -238,6 +252,42 @@ enum DiskScanner {
         return CategoryResult(definition: def, items: items, needsPermission: needsPermission)
     }
 
+    /// Nome exato, ou "*sufixo" para terminar com o sufixo (nunca as Smart Previews do Lightroom).
+    static func nameMatches(_ name: String, _ names: Set<String>) -> Bool {
+        if names.contains(name) { return true }
+        if name.hasSuffix("Smart Previews.lrdata") { return false }
+        return names.contains { $0.hasPrefix("*") && name.hasSuffix(String($0.dropFirst())) }
+    }
+
+    /// Acha as pastas "Render Files" dentro das bibliotecas .fcpbundle (até 3 níveis abaixo da pasta).
+    static func finalCutRenderFolders(in root: URL) -> [URL] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else { return [] }
+        var bundles: [URL] = []
+        let rootDepth = root.standardizedFileURL.pathComponents.count
+        if let e = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants, .skipsHiddenFiles], errorHandler: { _, _ in true }) {
+            for case let url as URL in e {
+                if url.standardizedFileURL.pathComponents.count - rootDepth >= 3 { e.skipDescendants() }
+                if url.pathExtension.lowercased() == "fcpbundle" { bundles.append(url) }
+            }
+        }
+        var renders: [URL] = []
+        for bundle in bundles {
+            let bDepth = bundle.standardizedFileURL.pathComponents.count
+            guard let e = fm.enumerator(at: bundle, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [], errorHandler: { _, _ in true }) else { continue }
+            for case let url as URL in e {
+                if url.standardizedFileURL.pathComponents.count - bDepth >= 3 { e.skipDescendants() }
+                if url.lastPathComponent == "Render Files" {
+                    e.skipDescendants()
+                    if let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), v.isDirectory == true, v.isSymbolicLink != true {
+                        renders.append(url)
+                    }
+                }
+            }
+        }
+        return renders
+    }
+
     // MARK: - Segurança
 
     /// Verificação final antes de qualquer remoção. Se algo parecer estranho, não apaga.
@@ -272,7 +322,14 @@ enum DiskScanner {
         if !isDSStore, !def.allowSensitiveRoots, forbidden.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return false }
         // Mesmo com permissão especial, chaves, preferências, fotos, e-mails e mensagens nunca.
         let neverEver = ["/Library/Keychains", "/Library/Preferences", "/Library/Mail", "/Library/Messages", "/Library/Photos", "/Library/Mobile Documents", "/Documents", "/Desktop", "/Pictures", "/Movies", "/Music"].map { home + $0 }
-        if neverEver.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return false }
+        if neverEver.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+            // Única exceção: prévias do Lightroom e renders do Final Cut, que os programas recriam.
+            let creativeOK = def.id == "creative" && (
+                (path.hasPrefix(home + "/Pictures/") && name.hasSuffix(" Previews.lrdata") && !name.hasSuffix("Smart Previews.lrdata")) ||
+                (path.hasPrefix(home + "/Movies/") && name == "Render Files" && path.contains(".fcpbundle/"))
+            )
+            if !creativeOK { return false }
+        }
 
         // Tem que estar exatamente onde a categoria permite.
         return def.sources.contains { source in
@@ -284,7 +341,9 @@ enum DiskScanner {
             case let .matching(root, names):
                 return names.contains(name) && path.hasPrefix(resolved(root) + "/")
             case let .foldersNamed(root, names, _):
-                return names.contains(name) && path.hasPrefix(resolved(root) + "/")
+                return nameMatches(name, names) && path.hasPrefix(resolved(root) + "/")
+            case let .finalCutRenders(root):
+                return name == "Render Files" && path.hasPrefix(resolved(root) + "/") && path.contains(".fcpbundle/")
             case let .containerCaches(root):
                 // .../Containers/<app>/Data/Library/Caches
                 let lib = (parent as NSString).deletingLastPathComponent

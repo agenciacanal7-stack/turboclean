@@ -379,6 +379,8 @@ struct CategoryCard: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
     @State private var hovering = false
+    @State private var burst = false
+    @State private var lastSize: Int64 = -1
     let result: CategoryResult
     let isExpanded: Bool
     let onToggleExpand: () -> Void
@@ -404,29 +406,24 @@ struct CategoryCard: View {
                         .font(.mono(13, .bold))
                         .foregroundColor(theme.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         if result.definition.id == "trash" || result.definition.id == "voltrash" {
-                            Pill("definitivo", color: theme.danger)
+                            modeIcon("flame.fill", theme.danger, "Apaga de vez (definitivo)")
                         } else if DiskScanner.effectiveMode(for: result.definition, safeMode: app.safeMode) == .moveToTrash {
-                            Pill("vai p/ Lixeira", color: theme.accent)
+                            modeIcon("trash.fill", theme.accent, "Vai para a Lixeira (dá para recuperar)")
                         } else {
-                            Pill("apaga e libera", color: theme.primary)
+                            modeIcon("bolt.fill", theme.primary, "Apaga e libera na hora (o Mac recria sozinho)")
                         }
                         if result.items.contains(where: { $0.inUse }) {
-                            Pill("app aberto", color: theme.danger)
+                            modeIcon("exclamationmark.triangle.fill", theme.danger, "Tem app aberto usando: feche para limpar tudo")
                         }
                     }
                 }
                 Spacer()
+                HelpButton(theme: theme, text: result.definition.detail)
                 NeonCheckBox(theme: theme, state: state) { cleaner.toggleCategory(result) }
                     .disabled(result.items.isEmpty || cleaner.isBusy)
             }
-            Text(result.definition.detail)
-                .font(.mono(10))
-                .foregroundColor(theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-
             HStack(alignment: .lastTextBaseline) {
                 Text(result.items.isEmpty ? "—" : formatBytes(result.totalSize))
                     .font(.mono(24, .black))
@@ -503,6 +500,21 @@ struct CategoryCard: View {
             }
         }
         .padding(16)
+        .overlay {
+            if burst {
+                DisintegrateParticles(color: theme.primary, count: 60)
+                DisintegrateParticles(color: theme.secondary, count: 30)
+            }
+        }
+        .onAppear { lastSize = result.totalSize }
+        .onChange(of: result.totalSize) { newSize in
+            if lastSize > newSize {
+                burst = true
+                SoundFX.shared.play(.zap, minInterval: 0.2)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { burst = false }
+            }
+            lastSize = newSize
+        }
         .neonPanel(theme, color: state == .off ? (hovering ? theme.accent : theme.dim) : theme.primary, glow: state != .off || hovering)
         .scaleEffect(hovering ? 1.012 : 1)
         .animation(.easeOut(duration: 0.12), value: hovering)
@@ -510,5 +522,13 @@ struct CategoryCard: View {
             hovering = inside
             if inside { SoundFX.shared.play(.hover, minInterval: 0.06) }
         }
+    }
+
+    private func modeIcon(_ symbol: String, _ color: Color, _ help: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(color)
+            .neonGlow(color, radius: 3)
+            .help(help)
     }
 }

@@ -15,6 +15,15 @@ struct TurboCleanApp: App {
     @StateObject private var organizer = OrganizerStore()
     @StateObject private var large = LargeFilesStore()
     @StateObject private var history = HistoryStore()
+    @StateObject private var startup = StartupStore()
+    @StateObject private var monitor = MonitorStore()
+    @StateObject private var uninstaller = UninstallerStore()
+    @StateObject private var diskMap = DiskMapStore()
+    @StateObject private var similar = SimilarMediaStore()
+    @StateObject private var diskHealth = DiskHealthStore()
+    @StateObject private var background = BackgroundService()
+    @StateObject private var achievements = AchievementStore()
+    @StateObject private var menuGraph = MenuBarGraph()
 
     var body: some Scene {
         Window("TurboClean", id: "main") {
@@ -24,6 +33,23 @@ struct TurboCleanApp: App {
                 .environmentObject(organizer)
                 .environmentObject(large)
                 .environmentObject(history)
+                .environmentObject(startup)
+                .environmentObject(monitor)
+                .environmentObject(uninstaller)
+                .environmentObject(diskMap)
+                .environmentObject(similar)
+                .environmentObject(diskHealth)
+                .environmentObject(background)
+                .environmentObject(achievements)
+                .onAppear {
+                    background.history = history
+                    background.app = app
+                    background.organizer = organizer
+                    background.requestNotifications()
+                    background.start()
+                    achievements.attach(history)
+                    ChiptunePlayer.shared.startIfEnabled()
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 780)
@@ -36,8 +62,9 @@ struct TurboCleanApp: App {
                 .environmentObject(app)
                 .environmentObject(cleaner)
                 .environmentObject(history)
+                .environmentObject(background)
         } label: {
-            Image(systemName: "bolt.circle.fill")
+            Image(nsImage: menuGraph.image)
         }
     }
 }
@@ -47,13 +74,23 @@ struct MenuBarContent: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
     @EnvironmentObject var history: HistoryStore
+    @EnvironmentObject var background: BackgroundService
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ForEach(app.volumes) { volume in
             Text("\(volume.name): \(formatBytes(volume.free)) livres")
         }
+        if let msg = background.lastMessage {
+            Text(msg)
+        }
         Divider()
+        Button(background.isQuickCleaning ? "Limpando…" : "⚡ Limpeza rápida (sem abrir o app)") {
+            background.history = history
+            background.app = app
+            background.quickClean(automatic: false)
+        }
+        .disabled(background.isQuickCleaning)
         Button("Análise TURBO") {
             app.section = .clean
             openWindow(id: "main")

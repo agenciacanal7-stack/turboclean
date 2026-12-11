@@ -112,6 +112,11 @@ struct HistoryView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
+    @EnvironmentObject var background: BackgroundService
+    @EnvironmentObject var achievements: AchievementStore
+    @EnvironmentObject var startup: StartupStore
+    @State private var chiptune = ChiptunePlayer.shared.enabled
+    @State private var voice = MascotVoice.shared.enabled
 
     var body: some View {
         let theme = app.theme
@@ -170,29 +175,12 @@ struct SettingsView: View {
                 }
 
                 section(theme, "APARÊNCIA") {
-                    HStack(spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         ForEach(ThemeKind.allCases) { kind in
-                            let t = Theme.make(kind)
-                            Button {
+                            SkinTile(kind: kind, current: app.themeKind == kind, locked: !achievements.isUnlocked(kind)) {
+                                SoundFX.shared.play(.whoosh)
                                 app.themeKind = kind
-                            } label: {
-                                VStack(spacing: 8) {
-                                    HStack(spacing: 4) {
-                                        Circle().fill(t.primary).frame(width: 14, height: 14)
-                                        Circle().fill(t.secondary).frame(width: 14, height: 14)
-                                        Circle().fill(t.accent).frame(width: 14, height: 14)
-                                    }
-                                    Text(kind.label)
-                                        .font(.mono(11, .bold))
-                                        .foregroundColor(t.text)
-                                }
-                                .padding(14)
-                                .frame(maxWidth: .infinity)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(t.background))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(t.primary, lineWidth: app.themeKind == kind ? 2.5 : 0.5))
-                                .shadow(color: app.themeKind == kind ? t.primary.opacity(0.8) : .clear, radius: 8)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     Button("Ver o tour de boas-vindas de novo") {
@@ -209,6 +197,54 @@ struct SettingsView: View {
 
                 section(theme, "EFEITOS SONOROS") {
                     SoundSettings(theme: theme)
+                    Toggle(isOn: $chiptune) {
+                        Label("Música chiptune de fundo", systemImage: "music.note")
+                            .font(.mono(12)).foregroundColor(theme.text)
+                    }
+                    .toggleStyle(.switch)
+                    .onChange(of: chiptune) { v in ChiptunePlayer.shared.enabled = v }
+                    Toggle(isOn: $voice) {
+                        Label("Robô falante (dicas em voz)", systemImage: "person.wave.2.fill")
+                            .font(.mono(12)).foregroundColor(theme.text)
+                    }
+                    .toggleStyle(.switch)
+                    .onChange(of: voice) { v in
+                        MascotVoice.shared.enabled = v
+                        if v { MascotVoice.shared.say("Oi, Micael! Agora eu falo.") }
+                    }
+                }
+
+                section(theme, "PILOTO AUTOMÁTICO") {
+                    HStack {
+                        Toggle(isOn: $background.autoCleanEnabled) {
+                            Label("Limpar sozinho quando o disco ficar cheio", systemImage: "bolt.badge.automatic.fill")
+                                .font(.mono(12)).foregroundColor(theme.text)
+                        }
+                        .toggleStyle(.switch)
+                        HelpButton(theme: theme, text: "A cada 5 minutos, em segundo plano, o TurboClean confere o espaço livre do disco do Mac. Se ficar abaixo do limite, ele apaga só o que o Mac recria sozinho: caches, registros e temporários. Nunca mexe em documentos, fotos ou WhatsApp. Faz isso no máximo a cada 6 horas e avisa com uma notificação. Para funcionar com a janela fechada, deixe o TurboClean aberto (o raio na barra de cima) e ligue “Abrir ao ligar o Mac”.")
+                    }
+                    HStack(spacing: 10) {
+                        Image(systemName: "gauge.with.dots.needle.33percent").foregroundColor(theme.primary)
+                        Slider(value: $background.thresholdGB, in: 2...50, step: 1)
+                            .frame(maxWidth: 260)
+                        SevenSegmentText(text: "\(Int(background.thresholdGB))", color: theme.primary, height: 18)
+                        Text("GB").font(.mono(11, .bold)).foregroundColor(theme.primary)
+                    }
+                    .disabled(!background.autoCleanEnabled)
+                    Toggle(isOn: $background.autoCleanTrash) {
+                        Label("Esvaziar a Lixeira também (definitivo)", systemImage: "trash.fill")
+                            .font(.mono(12)).foregroundColor(theme.text)
+                    }
+                    .toggleStyle(.switch)
+                    .disabled(!background.autoCleanEnabled)
+                    Toggle(isOn: Binding(get: { startup.launchAtLogin }, set: { startup.setLaunchAtLogin($0) })) {
+                        Label("Abrir o TurboClean ao ligar o Mac", systemImage: "power")
+                            .font(.mono(12)).foregroundColor(theme.text)
+                    }
+                    .toggleStyle(.switch)
+                    if let msg = background.lastMessage {
+                        Text(msg).font(.mono(10)).foregroundColor(theme.dim)
+                    }
                 }
 
                 section(theme, "PERMISSÕES") {

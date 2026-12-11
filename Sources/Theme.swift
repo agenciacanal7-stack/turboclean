@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Temas
 
 enum ThemeKind: String, CaseIterable, Identifiable {
-    case neon, terminal, amber
+    case neon, terminal, amber, matrix, tron, crt
 
     var id: String { rawValue }
 
@@ -12,6 +12,19 @@ enum ThemeKind: String, CaseIterable, Identifiable {
         case .neon: return "Neon Synthwave"
         case .terminal: return "Terminal Verde"
         case .amber: return "Monitor Âmbar"
+        case .matrix: return "Matrix"
+        case .tron: return "Tron"
+        case .crt: return "TV de Tubo"
+        }
+    }
+
+    /// Conquista que libera a skin (nil = já vem liberada).
+    var unlockedBy: Achievement? {
+        switch self {
+        case .neon, .terminal, .amber: return nil
+        case .matrix: return .firstMission
+        case .tron: return .firstGB
+        case .crt: return .organizer
         }
     }
 }
@@ -49,6 +62,39 @@ struct Theme {
                 text: Color(red: 0.75, green: 1.0, blue: 0.78),
                 dim: Color(red: 0.3, green: 0.6, blue: 0.35),
                 danger: Color(red: 1.0, green: 0.85, blue: 0.2)
+            )
+        case .matrix:
+            return Theme(
+                primary: Color(red: 0.0, green: 1.0, blue: 0.35),
+                secondary: Color(red: 0.55, green: 1.0, blue: 0.6),
+                accent: Color(red: 0.0, green: 0.7, blue: 0.25),
+                background: Color(red: 0.0, green: 0.03, blue: 0.01),
+                panel: Color(red: 0.0, green: 0.07, blue: 0.03),
+                text: Color(red: 0.8, green: 1.0, blue: 0.82),
+                dim: Color(red: 0.2, green: 0.55, blue: 0.3),
+                danger: Color(red: 1.0, green: 0.3, blue: 0.3)
+            )
+        case .tron:
+            return Theme(
+                primary: Color(red: 0.35, green: 0.9, blue: 1.0),
+                secondary: Color(red: 1.0, green: 0.55, blue: 0.1),
+                accent: Color(red: 0.6, green: 0.95, blue: 1.0),
+                background: Color(red: 0.0, green: 0.02, blue: 0.05),
+                panel: Color(red: 0.02, green: 0.06, blue: 0.11),
+                text: Color(red: 0.85, green: 0.97, blue: 1.0),
+                dim: Color(red: 0.35, green: 0.55, blue: 0.65),
+                danger: Color(red: 1.0, green: 0.35, blue: 0.15)
+            )
+        case .crt:
+            return Theme(
+                primary: Color(red: 0.55, green: 1.0, blue: 0.85),
+                secondary: Color(red: 1.0, green: 0.4, blue: 0.55),
+                accent: Color(red: 0.95, green: 0.95, blue: 0.6),
+                background: Color(red: 0.04, green: 0.05, blue: 0.06),
+                panel: Color(red: 0.08, green: 0.1, blue: 0.11),
+                text: Color(red: 0.88, green: 0.96, blue: 0.92),
+                dim: Color(red: 0.45, green: 0.55, blue: 0.52),
+                danger: Color(red: 1.0, green: 0.6, blue: 0.2)
             )
         case .amber:
             return Theme(
@@ -613,5 +659,98 @@ struct ScreenHeader: View {
             }
             Spacer()
         }
+    }
+}
+
+
+// MARK: - Fundos vivos
+
+/// Estrelas piscando + grade synthwave andando devagar.
+struct LiveBackground: View {
+    let theme: Theme
+    let kind: ThemeKind
+
+    private struct Star { let x: Double; let y: Double; let s: Double; let phase: Double }
+    @State private var stars: [Star] = (0..<90).map { _ in
+        Star(x: .random(in: 0...1), y: .random(in: 0...0.55), s: .random(in: 0.6...2.2), phase: .random(in: 0...6.28))
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                if kind == .matrix {
+                    drawMatrix(context: context, size: size, t: t)
+                    return
+                }
+                for star in stars {
+                    let a = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 1.5 + star.phase))
+                    let r = CGRect(x: star.x * size.width, y: star.y * size.height, width: star.s, height: star.s)
+                    context.fill(Path(ellipseIn: r), with: .color(theme.text.opacity(a * 0.7)))
+                }
+                let horizon = size.height * 0.62
+                let lineColor = GraphicsContext.Shading.color(theme.secondary.opacity(kind == .tron ? 0.35 : 0.22))
+                // Linhas horizontais "andando" em direção ao usuário
+                let offset = (t * 0.35).truncatingRemainder(dividingBy: 1)
+                for i in 0..<14 {
+                    let k = (Double(i) + offset) / 14
+                    let y = horizon + (size.height - horizon) * CGFloat(k * k)
+                    var p = Path()
+                    p.move(to: CGPoint(x: 0, y: y))
+                    p.addLine(to: CGPoint(x: size.width, y: y))
+                    context.stroke(p, with: lineColor, lineWidth: 1)
+                }
+                let vanishing = CGPoint(x: size.width / 2, y: horizon)
+                for i in -16...16 {
+                    var p = Path()
+                    p.move(to: vanishing)
+                    p.addLine(to: CGPoint(x: size.width / 2 + CGFloat(i) * size.width / 10, y: size.height))
+                    context.stroke(p, with: lineColor, lineWidth: 1)
+                }
+                var hp = Path()
+                hp.move(to: CGPoint(x: 0, y: horizon))
+                hp.addLine(to: CGPoint(x: size.width, y: horizon))
+                context.stroke(hp, with: .color(theme.primary.opacity(0.35)), lineWidth: 1.2)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func drawMatrix(context: GraphicsContext, size: CGSize, t: Double) {
+        let glyphs = Array("ｱｲｳｴｵｶｷｸｹｺ0123456789TURBOCLEAN")
+        let col: CGFloat = 16
+        let columns = Int(size.width / col)
+        for c in 0..<columns {
+            let speed = 40 + Double((c * 37) % 60)
+            let head = (t * speed + Double(c * 97)).truncatingRemainder(dividingBy: Double(size.height + 300)) - 150
+            for k in 0..<14 {
+                let y = head - Double(k) * 16
+                guard y > -16 && y < Double(size.height) else { continue }
+                let g = glyphs[(c * 7 + k + Int(t * 6)) % glyphs.count]
+                let alpha = k == 0 ? 0.9 : max(0, 0.55 - Double(k) * 0.04)
+                context.draw(Text(String(g)).font(.mono(12)).foregroundColor(theme.primary.opacity(alpha)),
+                             at: CGPoint(x: CGFloat(c) * col + 8, y: CGFloat(y)))
+            }
+        }
+    }
+}
+
+/// Efeito de TV de tubo: bordas escurecidas e linhas mais fortes.
+struct CRTOverlay: View {
+    var body: some View {
+        ZStack {
+            RadialGradient(colors: [.clear, .black.opacity(0.65)], center: .center, startRadius: 280, endRadius: 900)
+            Canvas { context, size in
+                var y: CGFloat = 0
+                while y < size.height {
+                    context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1.4)), with: .color(.black.opacity(0.35)))
+                    y += 3
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 0.12)) { tl in
+                Color.white.opacity(0.012 + 0.01 * sin(tl.date.timeIntervalSinceReferenceDate * 40))
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
