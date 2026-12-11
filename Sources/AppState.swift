@@ -116,6 +116,9 @@ final class AppState: ObservableObject {
         protectedFolders = d.stringArray(forKey: "protectedFolders") ?? []
         bootEnabled = d.object(forKey: "bootEnabled") as? Bool ?? true
         showBoot = bootEnabled
+        if let start = d.string(forKey: "startSection"), let sec = AppSection(rawValue: start) {
+            section = sec
+        }
         refreshVolumes()
     }
 
