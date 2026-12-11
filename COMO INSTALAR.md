@@ -1,4 +1,4 @@
-# ⚡ TurboClean 1.1: como instalar e usar
+# ⚡ TurboClean 1.2: como instalar e usar
 
 > Já tem a versão anterior? É só instalar esta por cima, do mesmo jeito.
 
@@ -23,16 +23,26 @@ Na parte **Assets**, clique em **TurboClean.pkg**. Ele vai para a pasta Download
 
 ---
 
-## As telas
+## As telas (menu lateral de ícones: passe o mouse para ver os nomes)
 
 | Tela | O que faz |
 |---|---|
-| **Início** | Nota de saúde do Mac (velocímetro de 0 a 100), anel mostrando o que ocupa o disco e o botão **TURBO** (análise rápida). |
-| **Limpeza** | Escolha o disco e veja os cards em dois grupos. **Limpeza segura** (já vem marcada): caches de navegadores, de apps, de apps da App Store, cache interno do Chrome/Slack/Discord, logs, temporários, Lixeira, WhatsApp e Telegram. **Revise antes**: instaladores antigos, instaladores do macOS, apps sem uso há 4 meses, backups de iPhone. Clique em **Limpar agora**. |
-| **Organizador** | Arraste uma pasta (ou escolha Downloads/Mesa) e organize **por tipo**, **por data** ou **por assunto**. Mostra como vai ficar antes. Nunca apaga, só move. |
-| **Grandes e Duplicados** | Acha arquivos enormes e cópias idênticas. O que você marcar vai para a Lixeira. |
-| **Histórico** | Tudo o que foi feito, quanto já liberou, e o botão **Desfazer** das organizações. |
-| **Ajustes** | Modo seguro, pastas protegidas (que o app nunca toca), 3 temas de cor e a tela de boot. |
+| **Painel** | Velocímetro de saúde, holograma do disco, **Chefão do Lixo** (a vida dele é o lixo encontrado), botão **TURBO** e o robô (clique nele para dicas). |
+| **Limpeza** | Cards com ícone e tamanho. O **?** de cada card explica o que é. Inclui WhatsApp, Telegram e **caches de criação** (Premiere, After Effects, Final Cut, Lightroom). Botão **Esvaziar Lixeira**. |
+| **Grandes e Duplicados** | Arquivos enormes e cópias idênticas. |
+| **Parecidos** | Fotos e vídeos parecidos ou repetidos e prints antigos. |
+| **Mapa do disco** | Anéis clicáveis mostrando o que ocupa espaço. |
+| **Organizador** | Organiza por tipo, data ou assunto. Em **Vigiar pasta ou disco**, ele organiza sozinho em segundo plano. |
+| **Monitor** | CPU, memória, disco e internet ao vivo, com alertas e botão para fechar apps. |
+| **Saúde do disco** | Estado do SSD/HD (SMART), TRIM e verificação. |
+| **Inicialização** | Apps que abrem sozinhos ao ligar o Mac: desligue com um clique (dá para religar). |
+| **Desinstalador** | Remove o app e os restos dele (vai para a Lixeira). |
+| **Fliperama** | Nível e XP, conquistas, skins (Matrix, Tron, TV de Tubo), roupas do robô e a **ficha de missão** do mês (salva como imagem). |
+| **Histórico / Ajustes** | Tudo o que foi feito (com desfazer). Ajustes: modo seguro, pastas protegidas, sons, música chiptune, robô falante e **piloto automático** (limpa sozinho abaixo de 5 GB livres). |
+
+**Raio na barra de cima:** mostra um mini gráfico da CPU ao vivo e tem **Limpeza rápida** sem abrir o app. **Ícone no Dock:** muda de cor conforme a saúde do Mac.
+
+> Na primeira vez que abrir Inicialização ou Esvaziar Lixeira, o macOS pergunta se o TurboClean pode controlar "Eventos do Sistema"/"Finder". Clique em **Permitir**.
 
 ## Segurança
 - **Modo seguro (vem ligado):** mídias do WhatsApp/Telegram vão para a Lixeira primeiro. Instaladores, apps e backups sempre vão para a Lixeira. Caches, logs e temporários são apagados direto, para liberar espaço de verdade.
