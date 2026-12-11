@@ -247,60 +247,83 @@ struct SpeedometerGauge: View {
     let value: Double
     let label: String
 
+    private let startAngle: Double = 150
+    private let sweep: Double = 240
+
     var body: some View {
         GeometryReader { geo in
-            let size = min(geo.size.width, geo.size.height * 1.25)
-            let radius = size / 2 - 12
-            let center = CGPoint(x: geo.size.width / 2, y: radius + 14)
-            let startAngle = 150.0
-            let sweep = 240.0
-            ZStack {
-                // Arco de fundo
-                Path { p in
-                    p.addArc(center: center, radius: radius, startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep), clockwise: false)
-                }
-                .stroke(theme.dim.opacity(0.3), style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                // Arco colorido
-                Path { p in
-                    p.addArc(center: center, radius: radius, startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep * max(0.001, value / 100)), clockwise: false)
-                }
-                .stroke(
-                    AngularGradient(colors: [theme.danger, theme.secondary, theme.primary], center: .center, startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep)),
-                    style: StrokeStyle(lineWidth: 10, lineCap: .round)
-                )
+            gauge(in: geo.size)
+        }
+    }
+
+    private func point(_ center: CGPoint, _ radius: CGFloat, _ degrees: Double) -> CGPoint {
+        let r = degrees * Double.pi / 180
+        return CGPoint(x: center.x + CGFloat(cos(r)) * radius, y: center.y + CGFloat(sin(r)) * radius)
+    }
+
+    private func arc(_ center: CGPoint, _ radius: CGFloat, to fraction: Double) -> Path {
+        var p = Path()
+        let end: Double = startAngle + sweep * fraction
+        p.addArc(center: center, radius: radius, startAngle: .degrees(startAngle), endAngle: .degrees(end), clockwise: false)
+        return p
+    }
+
+    private func ticks(_ center: CGPoint, _ radius: CGFloat, major: Bool) -> Path {
+        var p = Path()
+        for i in 0...10 where (i % 5 == 0) == major {
+            let deg: Double = startAngle + sweep * Double(i) / 10
+            p.move(to: point(center, radius - 18, deg))
+            p.addLine(to: point(center, radius - 28, deg))
+        }
+        return p
+    }
+
+    private func needle(_ center: CGPoint, _ radius: CGFloat) -> Path {
+        var p = Path()
+        p.move(to: center)
+        p.addLine(to: point(center, radius - 22, startAngle + sweep * value / 100))
+        return p
+    }
+
+    private func gauge(in size: CGSize) -> some View {
+        let side: CGFloat = min(size.width, size.height * 1.25)
+        let radius: CGFloat = side / 2 - 12
+        let center = CGPoint(x: size.width / 2, y: radius + 14)
+        let fraction: Double = max(0.001, value / 100)
+        let gradient = AngularGradient(
+            colors: [theme.danger, theme.secondary, theme.primary],
+            center: .center,
+            startAngle: .degrees(startAngle),
+            endAngle: .degrees(startAngle + sweep)
+        )
+        let thick = StrokeStyle(lineWidth: 10, lineCap: .round)
+        return ZStack {
+            arc(center, radius, to: 1)
+                .stroke(theme.dim.opacity(0.3), style: thick)
+            arc(center, radius, to: fraction)
+                .stroke(gradient, style: thick)
                 .neonGlow(theme.primary, radius: 8)
-                // Marcas
-                ForEach(0..<11) { i in
-                    let angle = Angle.degrees(startAngle + sweep * Double(i) / 10).radians
-                    Path { p in
-                        p.move(to: CGPoint(x: center.x + cos(angle) * (radius - 18), y: center.y + sin(angle) * (radius - 18)))
-                        p.addLine(to: CGPoint(x: center.x + cos(angle) * (radius - 28), y: center.y + sin(angle) * (radius - 28)))
-                    }
-                    .stroke(theme.text.opacity(0.6), lineWidth: i % 5 == 0 ? 3 : 1.5)
-                }
-                // Ponteiro
-                let needleAngle = Angle.degrees(startAngle + sweep * value / 100).radians
-                Path { p in
-                    p.move(to: center)
-                    p.addLine(to: CGPoint(x: center.x + cos(needleAngle) * (radius - 22), y: center.y + sin(needleAngle) * (radius - 22)))
-                }
+            ticks(center, radius, major: true)
+                .stroke(theme.text.opacity(0.6), lineWidth: 3)
+            ticks(center, radius, major: false)
+                .stroke(theme.text.opacity(0.6), lineWidth: 1.5)
+            needle(center, radius)
                 .stroke(theme.secondary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .neonGlow(theme.secondary)
-                Circle()
-                    .fill(theme.secondary)
-                    .frame(width: 14, height: 14)
-                    .position(center)
-                VStack(spacing: 2) {
-                    Text("\(Int(value.rounded()))")
-                        .font(.mono(40, .black))
-                        .foregroundColor(theme.text)
-                        .neonGlow(theme.primary)
-                    Text(label)
-                        .font(.mono(11, .bold))
-                        .foregroundColor(theme.dim)
-                }
-                .position(x: center.x, y: center.y + radius * 0.55)
+            Circle()
+                .fill(theme.secondary)
+                .frame(width: 14, height: 14)
+                .position(center)
+            VStack(spacing: 2) {
+                Text("\(Int(value.rounded()))")
+                    .font(.mono(40, .black))
+                    .foregroundColor(theme.text)
+                    .neonGlow(theme.primary)
+                Text(label)
+                    .font(.mono(11, .bold))
+                    .foregroundColor(theme.dim)
             }
+            .position(x: center.x, y: center.y + radius * 0.55)
         }
     }
 }
