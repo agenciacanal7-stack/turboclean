@@ -466,6 +466,7 @@ struct NeonCheckBox: View {
 // MARK: - Formatação
 
 func formatBytes(_ bytes: Int64) -> String {
+    if bytes <= 0 { return "0 MB" }
     let formatter = ByteCountFormatter()
     formatter.countStyle = .file
     formatter.allowedUnits = [.useKB, .useMB, .useGB, .useTB]

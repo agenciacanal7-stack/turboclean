@@ -164,6 +164,7 @@ struct VolumePicker: View {
             ForEach(app.volumes) { volume in
                 let selected = volume.id == app.selectedVolumeID
                 Button {
+                    guard !selected else { return }
                     app.selectedVolumeID = volume.id
                     onChange?()
                 } label: {
@@ -186,7 +187,6 @@ struct VolumePicker: View {
                     .shadow(color: selected ? theme.primary.opacity(0.7) : .clear, radius: 6)
                 }
                 .buttonStyle(.plain)
-                .disabled(selected)
             }
             Button {
                 app.refreshVolumes()
