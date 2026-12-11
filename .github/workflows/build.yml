@@ -37,6 +37,11 @@ jobs:
           sudo installer -pkg build/TurboClean.pkg -target /
           ls -la /Applications/TurboClean.app/Contents/MacOS/
           codesign -dv /Applications/TurboClean.app 2>&1 | head -5
+          V=/Applications/TurboClean.app/Contents/Resources/Voices
+          for N in dii miro cadu faber jeff; do
+            /Applications/TurboClean.app/Contents/MacOS/turbovoice --vits-model=$V/$N/model.onnx --vits-tokens=$V/$N/tokens.txt --vits-data-dir=$V/espeak-ng-data --output-filename=/tmp/voz-$N.wav "Olá, Micael. Teste de voz." > /dev/null 2>&1
+            ls -la /tmp/voz-$N.wav
+          done
 
       - name: Captura de tela (opcional)
         continue-on-error: true
