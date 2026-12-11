@@ -302,7 +302,7 @@ final class OrganizerStore: ObservableObject {
     }
 
     /// Minúsculas e sem acentos, trocando _ - . por espaço.
-    static func normalize(_ text: String) -> String {
+    nonisolated static func normalize(_ text: String) -> String {
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
         let spaced = folded.map { ch -> Character in
             ("_-.".contains(ch)) ? " " : ch
