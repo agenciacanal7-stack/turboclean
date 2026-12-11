@@ -1,4 +1,4 @@
-# ⚡ TurboClean 1.2: como instalar e usar
+# ⚡ TurboClean 2.0: como instalar e usar
 
 > Já tem a versão anterior? É só instalar esta por cima, do mesmo jeito.
 
@@ -34,11 +34,16 @@ Na parte **Assets**, clique em **TurboClean.pkg**. Ele vai para a pasta Download
 | **Mapa do disco** | Anéis clicáveis mostrando o que ocupa espaço. |
 | **Organizador** | Organiza por tipo, data ou assunto. Em **Vigiar pasta ou disco**, ele organiza sozinho em segundo plano. |
 | **Monitor** | CPU, memória, disco e internet ao vivo, com alertas e botão para fechar apps. |
+| **Oficina** | Manutenção com um clique: snapshots do Time Machine, liberar RAM, limpar DNS, consertar “Abrir com”, reindexar Spotlight, cache de fontes. |
 | **Saúde do disco** | Estado do SSD/HD (SMART), TRIM e verificação. |
 | **Inicialização** | Apps que abrem sozinhos ao ligar o Mac: desligue com um clique (dá para religar). |
 | **Desinstalador** | Remove o app e os restos dele (vai para a Lixeira). |
 | **Fliperama** | Nível e XP, conquistas, skins (Matrix, Tron, TV de Tubo), roupas do robô e a **ficha de missão** do mês (salva como imagem). |
 | **Histórico / Ajustes** | Tudo o que foi feito (com desfazer). Ajustes: modo seguro, pastas protegidas, sons, música chiptune, robô falante e **piloto automático** (limpa sozinho abaixo de 5 GB livres). |
+
+**Discos:** cada HD/SSD aparece como um cartucho com tanque de líquido (o quanto está cheio) e botão de ejetar.
+
+**Voz do robô (Ajustes → Voz do robô):** 5 vozes neurais que rodam no Mac sem internet (Dii, Miro, Cadu, Faber, Jeff) e efeitos Natural, Jarvis e Robozinho. **Modo leve** em Ajustes deixa tudo mais rápido.
 
 **Raio na barra de cima:** mostra um mini gráfico da CPU ao vivo e tem **Limpeza rápida** sem abrir o app. **Ícone no Dock:** muda de cor conforme a saúde do Mac.
 
