@@ -24,7 +24,7 @@ jobs:
           xcrun swiftc --version
 
       - name: Compilar e gerar instalador
-        run: VERSION=1.1 bash build.sh
+        run: VERSION=1.2 bash build.sh
 
       - name: Testar instalação do .pkg
         run: |
@@ -61,9 +61,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.1-build${{ github.run_number }}"
+          TAG="v1.2-build${{ github.run_number }}"
           gh release create "$TAG" build/TurboClean.pkg build/TurboClean.dmg $(ls build/*.png 2>/dev/null) \
             --repo "${{ github.repository }}" \
-            --title "TurboClean 1.1 (build ${{ github.run_number }})" \
+            --title "TurboClean 1.2 (build ${{ github.run_number }})" \
             --notes "Baixe o **TurboClean.pkg** e dê dois cliques para instalar." \
             --latest

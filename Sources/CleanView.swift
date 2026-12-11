@@ -32,6 +32,9 @@ struct CleanView: View {
                         cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                     }
                     Spacer()
+                    EmptyTrashButton {
+                        cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
+                    }
                     Button {
                         SoundFX.shared.play(.whoosh)
                         cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
@@ -40,6 +43,17 @@ struct CleanView: View {
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.primary))
                     .disabled(cleaner.isBusy)
+                }
+                if let msg = cleaner.trashMessage {
+                    HStack(spacing: 10) {
+                        Image(systemName: "trash.circle.fill").foregroundColor(theme.primary)
+                        Text(msg).font(.mono(11)).foregroundColor(theme.text).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button { cleaner.trashMessage = nil } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.borderless).foregroundColor(theme.dim)
+                    }
+                    .padding(10)
+                    .neonPanel(theme, glow: false)
                 }
                 if !cleaner.fullDiskAccess && (app.selectedVolume?.isRoot ?? true) {
                     fdaBanner(theme)
@@ -232,6 +246,45 @@ struct CleanView: View {
         .padding(.vertical, 14)
         .background(theme.panel.opacity(0.8))
         .overlay(Rectangle().fill(theme.primary.opacity(0.4)).frame(height: 1), alignment: .top)
+    }
+}
+
+// MARK: - Botão Esvaziar Lixeira
+
+struct EmptyTrashButton: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var cleaner: CleanerStore
+    @EnvironmentObject var history: HistoryStore
+    var big = false
+    var onDone: (() -> Void)? = nil
+    @State private var confirm = false
+
+    var body: some View {
+        let theme = app.theme
+        Button {
+            cleaner.refreshTrashSize()
+            confirm = true
+        } label: {
+            HStack(spacing: 8) {
+                if cleaner.isEmptyingTrash {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "trash.slash.fill")
+                }
+                Text(cleaner.isEmptyingTrash ? "Esvaziando…" : "Esvaziar Lixeira")
+            }
+        }
+        .buttonStyle(NeonButtonStyle(color: theme.danger, big: big))
+        .disabled(cleaner.isEmptyingTrash || cleaner.isBusy)
+        .alert("Esvaziar a Lixeira?", isPresented: $confirm) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Esvaziar", role: .destructive) {
+                cleaner.emptyTrash(history: history, onDone: onDone)
+            }
+        } message: {
+            Text(cleaner.trashSize.map { "\(formatBytes($0)) serão apagados para sempre. Isso não pode ser desfeito." }
+                 ?? "Tudo o que está na Lixeira será apagado para sempre. Isso não pode ser desfeito.")
+        }
     }
 }
 

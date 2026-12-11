@@ -224,7 +224,7 @@ struct SettingsView: View {
                     .buttonStyle(NeonButtonStyle(color: theme.accent))
                 }
 
-                Text("TURBOCLEAN v1.1 • feito sob medida para o Micael")
+                Text("TURBOCLEAN v1.2 • feito sob medida para o Micael")
                     .font(.mono(9))
                     .foregroundColor(theme.dim)
             }

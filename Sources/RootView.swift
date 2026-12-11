@@ -93,7 +93,7 @@ struct SidebarView: View {
                     + Text("CLEAN")
                         .font(.mono(18, .black))
                         .foregroundColor(theme.secondary)
-                    Text("v1.1 // MAC MINI M1")
+                    Text("v1.2 // MAC MINI M1")
                         .font(.mono(9))
                         .foregroundColor(theme.dim)
                 }
@@ -218,7 +218,7 @@ struct BootView: View {
     @State private var cursorOn = true
 
     private let lines = [
-        "TURBOCLEAN OS v1.1  (C) 2026",
+        "TURBOCLEAN OS v1.2  (C) 2026",
         "PROCESSADOR APPLE M1 ............ OK",
         "MEMÓRIA ......................... OK",
         "VERIFICANDO DISCOS .............. OK",

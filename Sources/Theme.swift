@@ -307,30 +307,38 @@ struct SynthwaveBackground: View {
 
 struct TurbineView: View {
     let theme: Theme
-    /// 0 = parada, 1 = velocidade máxima
+    /// 0 = parado, 1 = velocidade máxima
     var speed: Double
     var size: CGFloat = 80
 
     var body: some View {
         TimelineView(.animation) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            let degrees = speed <= 0 ? 0 : (t * (120 + 900 * speed)).truncatingRemainder(dividingBy: 360)
+            let rate = 25 + 520 * speed
+            let spin = (t * rate).truncatingRemainder(dividingBy: 360)
+            let pulse = 0.85 + 0.15 * sin(t * (2 + 10 * speed))
             ZStack {
+                // Anel externo segmentado
                 Circle()
-                    .stroke(theme.primary.opacity(0.6), lineWidth: 2)
+                    .stroke(theme.primary, style: StrokeStyle(lineWidth: size * 0.045, lineCap: .round, dash: [size * 0.16, size * 0.07]))
+                    .rotationEffect(.degrees(spin))
+                // Anel do meio, girando ao contrário
                 Circle()
-                    .stroke(theme.secondary.opacity(0.4), lineWidth: 1)
-                    .padding(size * 0.08)
-                Image(systemName: "fanblades.fill")
-                    .font(.system(size: size * 0.55))
-                    .foregroundColor(theme.primary)
-                    .rotationEffect(.degrees(degrees))
+                    .stroke(theme.secondary, style: StrokeStyle(lineWidth: size * 0.035, lineCap: .round, dash: [size * 0.04, size * 0.06]))
+                    .padding(size * 0.12)
+                    .rotationEffect(.degrees(-spin * 1.6))
+                // Núcleo
+                Circle()
+                    .fill(RadialGradient(colors: [theme.primary.opacity(0.35 * pulse), .clear], center: .center, startRadius: 0, endRadius: size * 0.32))
+                    .padding(size * 0.2)
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: size * 0.18, weight: .black))
-                    .foregroundColor(theme.secondary)
+                    .font(.system(size: size * 0.36, weight: .black))
+                    .foregroundColor(theme.primary)
+                    .scaleEffect(pulse)
+                    .shadow(color: theme.primary, radius: 6 * pulse)
             }
             .frame(width: size, height: size)
-            .neonGlow(theme.primary, radius: 10)
+            .neonGlow(theme.primary, radius: 8)
         }
     }
 }

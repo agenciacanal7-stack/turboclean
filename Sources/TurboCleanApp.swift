@@ -35,6 +35,7 @@ struct TurboCleanApp: App {
             MenuBarContent()
                 .environmentObject(app)
                 .environmentObject(cleaner)
+                .environmentObject(history)
         } label: {
             Image(systemName: "bolt.circle.fill")
         }
@@ -45,6 +46,7 @@ struct TurboCleanApp: App {
 struct MenuBarContent: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
+    @EnvironmentObject var history: HistoryStore
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -57,6 +59,17 @@ struct MenuBarContent: View {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
             cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
+        }
+        Button("Esvaziar Lixeira") {
+            let alert = NSAlert()
+            alert.messageText = "Esvaziar a Lixeira?"
+            alert.informativeText = "Tudo o que está na Lixeira será apagado para sempre."
+            alert.addButton(withTitle: "Esvaziar")
+            alert.addButton(withTitle: "Cancelar")
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                cleaner.emptyTrash(history: history)
+            }
         }
         Button("Abrir TurboClean") {
             openWindow(id: "main")

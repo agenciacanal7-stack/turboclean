@@ -32,6 +32,8 @@
 	<string>NSApplication</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>O TurboClean procura instaladores antigos (.dmg e .pkg) na pasta Downloads para você decidir se quer removê-los.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>O TurboClean pede ao Finder para esvaziar a Lixeira quando você clica em “Esvaziar Lixeira”.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>TurboClean 1.0</string>
 </dict>

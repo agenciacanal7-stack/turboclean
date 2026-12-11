@@ -103,6 +103,30 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .neonPanel(theme, color: theme.secondary)
 
+                    // Lixeira
+                    HStack(spacing: 16) {
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 26))
+                            .foregroundColor(theme.danger)
+                            .neonGlow(theme.danger, radius: 5)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Lixeira")
+                                .font(.mono(14, .bold))
+                                .foregroundColor(theme.text)
+                            Text(cleaner.trashSize.map { "\(formatBytes($0)) ocupando espaço" } ?? "Esvazie com um clique para liberar espaço de verdade")
+                                .font(.mono(11))
+                                .foregroundColor(theme.dim)
+                            if let msg = cleaner.trashMessage {
+                                Text(msg).font(.mono(10)).foregroundColor(theme.primary)
+                            }
+                        }
+                        Spacer()
+                        EmptyTrashButton()
+                    }
+                    .padding(16)
+                    .neonPanel(theme, color: theme.danger, glow: false)
+                    .onAppear { cleaner.refreshTrashSize() }
+
                     // Como funciona
                     HStack(spacing: 12) {
                         howTo(theme, "1", "ANALISAR", "Clique em TURBO. Ele varre o disco atrás de lixo.", "magnifyingglass")

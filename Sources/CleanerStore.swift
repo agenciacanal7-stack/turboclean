@@ -80,7 +80,7 @@ final class CleanerStore: ObservableObject {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         let definitions = CategoryCatalog.all(for: volume)
         let volumeID = volume?.id
-        log("> TURBOCLEAN SCAN v1.1")
+        log("> TURBOCLEAN SCAN v1.2")
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
@@ -247,6 +247,72 @@ final class CleanerStore: ObservableObject {
 
     func selectAll() { selected = Set(allItems.map { $0.id }) }
     func deselectAll() { selected.removeAll() }
+
+    // MARK: - Esvaziar Lixeira
+
+    @Published private(set) var trashSize: Int64?
+    @Published private(set) var isEmptyingTrash = false
+    @Published var trashMessage: String?
+
+    private var trashURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true) }
+
+    func refreshTrashSize() {
+        let url = trashURL
+        Task {
+            let size: Int64? = await Task.detached(priority: .utility) { () -> Int64? in
+                guard (try? FileManager.default.contentsOfDirectory(atPath: url.path)) != nil else { return nil }
+                return DiskScanner.allocatedSize(of: url)
+            }.value
+            self.trashSize = size
+        }
+    }
+
+    /// Esvazia a Lixeira. Com "Acesso Total ao Disco" apaga direto; sem ele, pede ao Finder.
+    func emptyTrash(history: HistoryStore, onDone: (() -> Void)? = nil) {
+        guard !isEmptyingTrash else { return }
+        isEmptyingTrash = true
+        trashMessage = nil
+        SoundFX.shared.play(.turbo)
+        let url = trashURL
+        Task {
+            let direct: (ok: Bool, freed: Int64)? = await Task.detached(priority: .userInitiated) { () -> (ok: Bool, freed: Int64)? in
+                let fm = FileManager.default
+                guard let names = try? fm.contentsOfDirectory(atPath: url.path) else { return nil }
+                let before = DiskScanner.allocatedSize(of: url)
+                var ok = true
+                for name in names {
+                    do { try fm.removeItem(at: url.appendingPathComponent(name)) } catch { ok = false }
+                }
+                let after = DiskScanner.allocatedSize(of: url)
+                return (ok, max(0, before - after))
+            }.value
+
+            var freed: Int64 = 0
+            var success = false
+            if let direct = direct {
+                freed = direct.freed
+                success = true
+            } else {
+                // Sem permissão de leitura: o Finder esvazia por nós (o macOS pode pedir para permitir).
+                let script = NSAppleScript(source: "tell application \"Finder\" to empty trash")
+                var error: NSDictionary?
+                script?.executeAndReturnError(&error)
+                success = error == nil
+            }
+
+            if success {
+                SoundFX.shared.play(.success)
+                self.trashMessage = freed > 0 ? "Lixeira esvaziada: \(formatBytes(freed)) liberados." : "Lixeira esvaziada."
+                history.add(HistoryEntry(date: Date(), kind: .clean, title: "Esvaziou a Lixeira", detail: "Lixeira do Mac", bytes: freed))
+            } else {
+                SoundFX.shared.play(.error)
+                self.trashMessage = "Não consegui esvaziar. Permita que o TurboClean controle o Finder (Ajustes do Sistema → Privacidade e Segurança → Automação) ou libere o Acesso Total ao Disco."
+            }
+            self.isEmptyingTrash = false
+            self.refreshTrashSize()
+            onDone?()
+        }
+    }
 
     func openFullDiskAccessSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
