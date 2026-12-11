@@ -350,6 +350,7 @@ struct CategoryCard: View {
                     Text(result.definition.title)
                         .font(.mono(13, .bold))
                         .foregroundColor(theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
                         if result.definition.id == "trash" || result.definition.id == "voltrash" {
                             Pill("definitivo", color: theme.danger)

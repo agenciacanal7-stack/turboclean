@@ -1,4 +1,6 @@
-# ⚡ TurboClean: como instalar e usar
+# ⚡ TurboClean 1.1: como instalar e usar
+
+> Já tem a versão anterior? É só instalar esta por cima, do mesmo jeito.
 
 ## Instalar no Mac Mini (uns 3 minutos)
 
@@ -26,17 +28,26 @@ Na parte **Assets**, clique em **TurboClean.pkg**. Ele vai para a pasta Download
 | Tela | O que faz |
 |---|---|
 | **Início** | Nota de saúde do Mac (velocímetro de 0 a 100), anel mostrando o que ocupa o disco e o botão **TURBO** (análise rápida). |
-| **Limpeza** | Escolha o disco, veja os cards (cache de navegadores, cache de apps, logs, temporários, Lixeira, instaladores), marque e clique em **Limpar agora**. |
+| **Limpeza** | Escolha o disco e veja os cards em dois grupos. **Limpeza segura** (já vem marcada): caches de navegadores, de apps, de apps da App Store, cache interno do Chrome/Slack/Discord, logs, temporários, Lixeira, WhatsApp e Telegram. **Revise antes**: instaladores antigos, instaladores do macOS, apps sem uso há 4 meses, backups de iPhone. Clique em **Limpar agora**. |
 | **Organizador** | Arraste uma pasta (ou escolha Downloads/Mesa) e organize **por tipo**, **por data** ou **por assunto**. Mostra como vai ficar antes. Nunca apaga, só move. |
 | **Grandes e Duplicados** | Acha arquivos enormes e cópias idênticas. O que você marcar vai para a Lixeira. |
 | **Histórico** | Tudo o que foi feito, quanto já liberou, e o botão **Desfazer** das organizações. |
 | **Ajustes** | Modo seguro, pastas protegidas (que o app nunca toca), 3 temas de cor e a tela de boot. |
 
 ## Segurança
-- **Modo seguro (vem ligado):** o que é limpo vai para a Lixeira primeiro. Dá para recuperar até você esvaziar a Lixeira.
+- **Modo seguro (vem ligado):** mídias do WhatsApp/Telegram vão para a Lixeira primeiro. Instaladores, apps e backups sempre vão para a Lixeira. Caches, logs e temporários são apagados direto, para liberar espaço de verdade.
 - Documentos, fotos, músicas, e-mails, senhas, iCloud e arquivos do sistema **nunca** são tocados.
 - Caches de apps abertos vêm desmarcados.
 - Você pode proteger qualquer pasta em **Ajustes → Pastas protegidas**.
+
+## Para limpar MUITO mais (importante)
+O macOS esconde a Lixeira e as pastas do WhatsApp até você liberar o **Acesso Total ao Disco**:
+1. No TurboClean, clique em **Como liberar** (aparece na tela de Limpeza) e depois em **Abrir Ajustes**.
+2. Ligue a chave do **TurboClean** na lista (se não estiver, clique no **+** e escolha o TurboClean em Aplicativos).
+3. Clique em **Encerrar e Reabrir** e depois em **Analisar de novo**.
+
+## Sons
+Em **Ajustes → Efeitos sonoros** dá para ligar/desligar e ajustar o volume.
 
 ## Permissões que o Mac pode pedir
 - **Acesso à pasta Downloads / Mesa / Documentos:** clique em **Permitir**.
