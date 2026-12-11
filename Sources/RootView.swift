@@ -103,6 +103,7 @@ struct RootView: View {
         .onAppear { updateDock() }
         .onChange(of: cleaner.totalSize) { _ in updateDock() }
         .onChange(of: cleaner.isCleaning) { _ in updateDock() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in cleaner.refreshAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didMountNotification)) { _ in app.refreshVolumes() }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didUnmountNotification)) { _ in app.refreshVolumes() }
     }

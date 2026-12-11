@@ -39,7 +39,9 @@ iconutil -c icns "$ICONSET" -o "$BUNDLE/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
 echo "▶ Assinando (assinatura local)…"
-codesign --force --deep --sign - "$BUNDLE"
+# Requisito fixo (pelo identificador): o Acesso Total ao Disco continua valendo depois de cada atualização.
+codesign --force --deep --sign - --requirements "=designated => identifier \"com.turboclean.app\"" "$BUNDLE"
+codesign -d -r- "$BUNDLE" || true
 
 echo "▶ Gerando o instalador .pkg…"
 PKGROOT="$BUILD/pkgroot"

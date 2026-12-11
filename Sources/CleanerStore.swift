@@ -32,6 +32,9 @@ final class CleanerStore: ObservableObject {
     @Published private(set) var currentItemName = ""
     @Published private(set) var fullDiskAccess = hasFullDiskAccess()
 
+    /// Confere de novo (ao voltar dos Ajustes do Sistema).
+    func refreshAccess() { fullDiskAccess = hasFullDiskAccess() }
+
     func resultsIn(_ group: CategoryGroup) -> [CategoryResult] {
         visibleResults.filter { $0.definition.group == group }
     }
