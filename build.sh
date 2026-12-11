@@ -16,7 +16,7 @@ mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 for ARCH in arm64 x86_64; do
   xcrun swiftc -O -parse-as-library \
     -target "${ARCH}-apple-macos13.0" \
-    -framework SwiftUI -framework AppKit -framework CryptoKit \
+    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation \
     Sources/*.swift \
     -o "$BUILD/$APP-$ARCH"
 done
@@ -38,7 +38,37 @@ done
 iconutil -c icns "$ICONSET" -o "$BUNDLE/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
+echo "▶ Vozes neurais (offline)…"
+# Motor sherpa-onnx (Apache-2.0) + vozes Piper em português. Baixa uma vez e guarda em vendor/.
+SHERPA="1.13.8"
+VENDOR="vendor"
+mkdir -p "$VENDOR"
+if [ ! -x "$VENDOR/turbovoice" ]; then
+  curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA}/sherpa-onnx-v${SHERPA}-osx-universal2-static.tar.bz2" -o "$VENDOR/sherpa.tbz"
+  tar xjf "$VENDOR/sherpa.tbz" -C "$VENDOR" "sherpa-onnx-v${SHERPA}-osx-universal2-static/bin/sherpa-onnx-offline-tts"
+  mv "$VENDOR/sherpa-onnx-v${SHERPA}-osx-universal2-static/bin/sherpa-onnx-offline-tts" "$VENDOR/turbovoice"
+  rm -rf "$VENDOR/sherpa.tbz" "$VENDOR/sherpa-onnx-v${SHERPA}-osx-universal2-static"
+fi
+for V in dii-high miro-high cadu-medium faber-medium jeff-medium; do
+  NAME="${V%%-*}"
+  if [ ! -f "$VENDOR/voices/$NAME/model.onnx" ]; then
+    mkdir -p "$VENDOR/voices/$NAME"
+    curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-pt_BR-${V}-int8.tar.bz2" | tar xj -C "$VENDOR"
+    D="$VENDOR/vits-piper-pt_BR-${V}-int8"
+    mv "$D/pt_BR-${V}.onnx" "$VENDOR/voices/$NAME/model.onnx"
+    mv "$D/tokens.txt" "$VENDOR/voices/$NAME/tokens.txt"
+    [ -d "$VENDOR/voices/espeak-ng-data" ] || mv "$D/espeak-ng-data" "$VENDOR/voices/espeak-ng-data"
+    cp "$D"/README.md "$D"/MODEL_CARD "$VENDOR/voices/$NAME/" 2>/dev/null || true
+    rm -rf "$D"
+  fi
+done
+cp "$VENDOR/turbovoice" "$BUNDLE/Contents/MacOS/turbovoice"
+chmod +x "$BUNDLE/Contents/MacOS/turbovoice"
+cp -R "$VENDOR/voices" "$BUNDLE/Contents/Resources/Voices"
+du -sh "$BUNDLE/Contents/Resources/Voices" "$BUNDLE/Contents/MacOS/turbovoice"
+
 echo "▶ Assinando (assinatura local)…"
+codesign --force --sign - --identifier com.turboclean.voice "$BUNDLE/Contents/MacOS/turbovoice"
 # Requisito fixo (pelo identificador): o Acesso Total ao Disco continua valendo depois de cada atualização.
 codesign --force --deep --sign - --requirements "=designated => identifier \"com.turboclean.app\"" "$BUNDLE"
 codesign -d -r- "$BUNDLE" || true

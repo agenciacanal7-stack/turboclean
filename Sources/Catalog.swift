@@ -63,6 +63,10 @@ struct CategoryDefinition: Sendable {
     let allowedExtensions: Set<String>?
     /// Apps cujo cache está nesta categoria (para avisar "app aberto").
     let ownerBundleIDs: [String]
+    /// Extensões (minúsculas) que esta categoria ignora (já são de outro card).
+    let blockedExtensions: Set<String>
+    /// Só arquivos soltos, nunca pastas.
+    let filesOnly: Bool
 
     init(
         id: String, title: String, detail: String, symbol: String, sources: [Source],
@@ -70,7 +74,7 @@ struct CategoryDefinition: Sendable {
         keepFolders: Bool = false, selectedByDefault: Bool = true, hideWhenEmpty: Bool = false,
         allowSensitiveRoots: Bool = false, excludedNames: Set<String> = [], excludedPrefixes: [String] = [],
         includedPrefixes: [String] = [], minAgeDays: Int? = nil, allowedExtensions: Set<String>? = nil,
-        ownerBundleIDs: [String] = []
+        ownerBundleIDs: [String] = [], blockedExtensions: Set<String> = [], filesOnly: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -90,6 +94,8 @@ struct CategoryDefinition: Sendable {
         self.minAgeDays = minAgeDays
         self.allowedExtensions = allowedExtensions
         self.ownerBundleIDs = ownerBundleIDs
+        self.blockedExtensions = blockedExtensions
+        self.filesOnly = filesOnly
     }
 }
 
@@ -295,6 +301,17 @@ enum CategoryCatalog {
                 ownerBundleIDs: telegramBundleIDs
             ),
 
+            CategoryDefinition(
+                id: "partialdownloads",
+                title: "Downloads que não terminaram",
+                detail: "Pedaços de downloads que pararam no meio (.crdownload, .part, .download) e estão parados há mais de 2 dias. Não servem para nada.",
+                symbol: "icloud.slash.fill",
+                sources: [.childrenOf(downloads)],
+                hideWhenEmpty: true,
+                minAgeDays: 2,
+                allowedExtensions: ["crdownload", "part", "download", "opdownload", "partial"]
+            ),
+
             // MARK: Revise antes
             CategoryDefinition(
                 id: "creative",
@@ -328,6 +345,20 @@ enum CategoryCatalog {
                 removal: .moveToTrash,
                 group: .review,
                 allowedExtensions: ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip"]
+            ),
+            CategoryDefinition(
+                id: "olddownloads",
+                title: "Downloads esquecidos",
+                detail: "Arquivos soltos na pasta Downloads que ninguém mexe há mais de 90 dias. Confira a lista: o que você marcar vai para a Lixeira (dá para recuperar). Pastas nunca entram aqui.",
+                symbol: "tray.and.arrow.down.fill",
+                sources: [.childrenOf(downloads)],
+                removal: .moveToTrash,
+                group: .review,
+                selectedByDefault: false,
+                hideWhenEmpty: true,
+                minAgeDays: 90,
+                blockedExtensions: ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip", "crdownload", "part", "download", "opdownload", "partial"],
+                filesOnly: true
             ),
             CategoryDefinition(
                 id: "macinstallers",

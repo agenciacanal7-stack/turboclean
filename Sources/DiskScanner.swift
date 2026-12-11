@@ -111,6 +111,12 @@ enum DiskScanner {
                     if def.excludedPrefixes.contains(where: { lower.hasPrefix($0) }) { continue }
                     if !def.includedPrefixes.isEmpty && !def.includedPrefixes.contains(where: { lower.hasPrefix($0) }) { continue }
                     if let exts = def.allowedExtensions, !exts.contains(child.pathExtension.lowercased()) { continue }
+                    if def.blockedExtensions.contains(child.pathExtension.lowercased()) { continue }
+                    if lower.hasPrefix(".") && def.filesOnly { continue }
+                    if def.filesOnly {
+                        let v = try? child.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                        if v?.isDirectory == true && v?.isPackage != true { continue }
+                    }
                     if let cutoff = cutoff {
                         let date = (try? child.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
                         if date > cutoff { continue }

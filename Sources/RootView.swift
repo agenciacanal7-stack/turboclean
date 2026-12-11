@@ -27,6 +27,8 @@ struct RootView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
     @State private var sidebarOpen = false
+    @State private var appActive = true
+    @AppStorage("lightEffects") private var lightEffects = false
 
     static let collapsedWidth: CGFloat = 72
 
@@ -34,10 +36,16 @@ struct RootView: View {
         let theme = app.theme
         ZStack(alignment: .leading) {
             theme.background.ignoresSafeArea()
-            LiveBackground(theme: theme, kind: app.themeKind)
-                .opacity(0.45)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+            Group {
+                // Desempenho: o fundo só anima com o app em primeiro plano e no modo de efeitos completo.
+                if lightEffects || !appActive {
+                    SynthwaveBackground(theme: theme).opacity(0.3)
+                } else {
+                    LiveBackground(theme: theme, kind: app.themeKind).opacity(0.45)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
             HStack(spacing: 0) {
                 Color.clear.frame(width: Self.collapsedWidth + 1)
                 ZStack {
@@ -56,10 +64,13 @@ struct RootView: View {
                         case .startup: StartupView()
                         case .uninstaller: UninstallerView()
                         case .arcade: ArcadeView()
+                        case .workshop: WorkshopView()
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    PixelTransition(theme: theme, trigger: AnyHashable(app.section))
+                    if !lightEffects {
+                        PixelTransition(theme: theme, trigger: AnyHashable(app.section))
+                    }
                 }
             }
             // Menu lateral estilo nave: só ícones, abre ao passar o mouse.
@@ -103,7 +114,11 @@ struct RootView: View {
         .onAppear { updateDock() }
         .onChange(of: cleaner.totalSize) { _ in updateDock() }
         .onChange(of: cleaner.isCleaning) { _ in updateDock() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in cleaner.refreshAccess() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            cleaner.refreshAccess()
+            appActive = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in appActive = false }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didMountNotification)) { _ in app.refreshVolumes() }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didUnmountNotification)) { _ in app.refreshVolumes() }
     }
@@ -135,7 +150,7 @@ struct SidebarView: View {
                         + Text("CLEAN")
                             .font(.mono(18, .black))
                             .foregroundColor(theme.secondary)
-                        Text("v1.2 // MAC MINI M1")
+                        Text("v2.0 // MAC MINI M1")
                             .font(.mono(9))
                             .foregroundColor(theme.dim)
                     }
@@ -255,46 +270,221 @@ struct SidebarView: View {
 struct VolumePicker: View {
     @EnvironmentObject var app: AppState
     var onChange: (() -> Void)? = nil
+    @State private var ejectMessage: String?
 
     var body: some View {
         let theme = app.theme
-        HStack(spacing: 8) {
-            ForEach(app.volumes) { volume in
-                let selected = volume.id == app.selectedVolumeID
-                Button {
-                    guard !selected else { return }
-                    app.selectedVolumeID = volume.id
-                    onChange?()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: volume.symbol)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(volume.name)
-                                .font(.mono(12, .bold))
-                                .lineLimit(1)
-                            Text("\(formatBytes(volume.free)) livres de \(formatBytes(volume.total))")
-                                .font(.mono(9))
-                                .foregroundColor(selected ? theme.background.opacity(0.8) : theme.dim)
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(app.volumes) { volume in
+                        DiskCartridge(theme: theme, volume: volume, selected: volume.id == app.selectedVolumeID) {
+                            guard volume.id != app.selectedVolumeID else { return }
+                            SoundFX.shared.play(.whoosh)
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { app.selectedVolumeID = volume.id }
+                            onChange?()
+                        } onEject: {
+                            eject(volume)
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .foregroundColor(selected ? theme.background : theme.text)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(selected ? theme.primary : theme.panel))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.primary.opacity(selected ? 1 : 0.4), lineWidth: 1))
-                    .shadow(color: selected ? theme.primary.opacity(0.7) : .clear, radius: 6)
+                    EmptyDiskSlot(theme: theme) { app.refreshVolumes() }
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 4)
+            }
+            if let ejectMessage {
+                Text(ejectMessage).font(.mono(10)).foregroundColor(theme.dim)
+            }
+        }
+    }
+
+    private func eject(_ volume: VolumeInfo) {
+        do {
+            try NSWorkspace.shared.unmountAndEjectDevice(at: volume.url)
+            SoundFX.shared.play(.undo)
+            ejectMessage = "\(volume.name) foi ejetado. Pode desconectar."
+        } catch {
+            SoundFX.shared.play(.error)
+            ejectMessage = "Não deu para ejetar \(volume.name): algum app está usando o disco."
+        }
+        app.refreshVolumes()
+    }
+}
+
+/// Disco como um "cartucho de energia": tanque de líquido mostra o quanto está cheio.
+struct DiskCartridge: View {
+    let theme: Theme
+    let volume: VolumeInfo
+    let selected: Bool
+    let onSelect: () -> Void
+    let onEject: () -> Void
+    @State private var hovering = false
+
+    private var usedFraction: Double { 1 - volume.freeFraction }
+    private var levelColor: Color {
+        usedFraction > 0.9 ? theme.danger : (usedFraction > 0.75 ? Color.yellow : theme.primary)
+    }
+    private var kindLabel: String { volume.isRoot ? "SISTEMA" : (volume.isInternal ? "INTERNO" : "EXTERNO") }
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 12) {
+                LiquidTank(fraction: usedFraction, color: levelColor, background: theme.background, animated: selected || hovering)
+                    .frame(width: 34, height: 78)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: volume.symbol)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(selected ? theme.primary : theme.dim)
+                        Text(kindLabel)
+                            .font(.mono(8, .black))
+                            .foregroundColor(theme.background)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Capsule().fill(selected ? theme.secondary : theme.dim))
+                        Spacer(minLength: 0)
+                        if selected {
+                            Circle().fill(theme.primary).frame(width: 7, height: 7)
+                                .shadow(color: theme.primary, radius: 4)
+                        }
+                    }
+                    Text(volume.name)
+                        .font(.mono(12, .black))
+                        .foregroundColor(theme.text)
+                        .lineLimit(1)
+                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                        ArcadeNumber(bytes: volume.free, color: selected ? theme.primary : theme.text, height: 15)
+                    }
+                    Text("livres de \(formatBytes(volume.total))")
+                        .font(.mono(9))
+                        .foregroundColor(theme.dim)
+                }
+                .frame(width: 128, alignment: .leading)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [theme.panel, theme.background], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(selected ? theme.primary : theme.dim.opacity(hovering ? 0.7 : 0.3), lineWidth: selected ? 2 : 1)
+            )
+            .overlay(alignment: .top) {
+                // "Contatos" do cartucho
+                HStack(spacing: 3) {
+                    ForEach(0..<10, id: \.self) { _ in
+                        Rectangle().fill((selected ? theme.primary : theme.dim).opacity(0.5)).frame(width: 5, height: 3)
+                    }
+                }
+                .offset(y: -1)
+            }
+            .shadow(color: selected ? theme.primary.opacity(0.55) : .clear, radius: 12)
+            .offset(y: selected ? -4 : 0)
+            .scaleEffect(hovering && !selected ? 1.03 : 1)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if !volume.isRoot {
+                Button(action: onEject) {
+                    Image(systemName: "eject.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(theme.secondary)
+                        .background(Circle().fill(theme.background))
                 }
                 .buttonStyle(.plain)
+                .help("Ejetar \(volume.name) com segurança")
+                .offset(x: 6, y: -6)
             }
-            Button {
-                app.refreshVolumes()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(.borderless)
-            .foregroundColor(theme.dim)
-            .help("Atualizar a lista de discos")
         }
+        .onHover { h in
+            withAnimation(.easeOut(duration: 0.15)) { hovering = h }
+            if h { SoundFX.shared.play(.hover, minInterval: 0.08) }
+        }
+        .help("\(volume.name): \(Int((usedFraction * 100).rounded()))% ocupado")
+    }
+}
+
+/// Tanque com líquido e onda (anima só quando o disco está ativo ou com o mouse em cima).
+struct LiquidTank: View {
+    let fraction: Double
+    let color: Color
+    let background: Color
+    let animated: Bool
+
+    var body: some View {
+        Group {
+            if animated {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+                    tank(t: tl.date.timeIntervalSinceReferenceDate)
+                }
+            } else {
+                tank(t: 0)
+            }
+        }
+    }
+
+    private func tank(t: Double) -> some View {
+        Canvas { ctx, size in
+            let r = CGRect(origin: .zero, size: size)
+            let shape = Path(roundedRect: r.insetBy(dx: 1, dy: 1), cornerRadius: 8)
+            ctx.fill(shape, with: .color(background))
+            ctx.clip(to: shape)
+            let level = size.height * (1 - CGFloat(min(1, max(0.02, fraction))))
+            for layer in 0..<2 {
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: size.height))
+                let amp: CGFloat = layer == 0 ? 3 : 2
+                let speed = layer == 0 ? 2.4 : -1.7
+                for x in stride(from: CGFloat(0), through: size.width, by: 2) {
+                    let y = level + sin(Double(x) / 7 + t * speed + Double(layer)) * Double(amp)
+                    p.addLine(to: CGPoint(x: x, y: y))
+                }
+                p.addLine(to: CGPoint(x: size.width, y: size.height))
+                p.closeSubpath()
+                ctx.fill(p, with: .linearGradient(Gradient(colors: [color.opacity(layer == 0 ? 0.95 : 0.5), color.opacity(0.35)]),
+                                                  startPoint: CGPoint(x: 0, y: level), endPoint: CGPoint(x: 0, y: size.height)))
+            }
+            // Bolhas
+            for i in 0..<4 {
+                let phase = (t * 0.4 + Double(i) * 0.27).truncatingRemainder(dividingBy: 1)
+                let y = size.height - CGFloat(phase) * (size.height - level)
+                let x = size.width * CGFloat(0.2 + 0.2 * Double(i))
+                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 3, height: 3)), with: .color(.white.opacity(0.35 * (1 - phase))))
+            }
+            // Marcas
+            for i in 1..<4 {
+                let y = size.height * CGFloat(i) / 4
+                ctx.fill(Path(CGRect(x: size.width - 7, y: y, width: 5, height: 1)), with: .color(.white.opacity(0.3)))
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.8), lineWidth: 1.5))
+        .shadow(color: color.opacity(0.6), radius: 6)
+    }
+}
+
+/// Encaixe vazio: convida a conectar um HD/SSD.
+struct EmptyDiskSlot: View {
+    let theme: Theme
+    let onRefresh: () -> Void
+
+    var body: some View {
+        Button(action: onRefresh) {
+            VStack(spacing: 6) {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 20, weight: .bold))
+                Text("ENCAIXE LIVRE")
+                    .font(.mono(9, .black))
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 10))
+            }
+            .foregroundColor(theme.dim)
+            .frame(width: 96, height: 102)
+            .background(
+                RoundedRectangle(cornerRadius: 14).stroke(theme.dim.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            )
+        }
+        .buttonStyle(.plain)
+        .help("Conecte um HD ou SSD. Clique para atualizar a lista.")
     }
 }
 
@@ -308,11 +498,12 @@ struct BootView: View {
     @State private var showCartridge = true
 
     private let lines = [
-        "TURBOCLEAN OS v1.2  (C) 2026",
+        "TURBOCLEAN OS v2.0  (C) 2026",
         "PROCESSADOR APPLE M1 ............ OK",
         "MEMÓRIA ......................... OK",
         "VERIFICANDO DISCOS .............. OK",
         "CARREGANDO TURBINA .............. OK",
+        "VOZES NEURAIS ................... OK",
         "MODO SEGURO ..................... ATIVO",
         "",
         "SISTEMA PRONTO.",

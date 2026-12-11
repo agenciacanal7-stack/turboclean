@@ -83,21 +83,25 @@ final class CleanerStore: ObservableObject {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         let definitions = CategoryCatalog.all(for: volume)
         let volumeID = volume?.id
-        log("> TURBOCLEAN SCAN v1.2")
+        log("> TURBOCLEAN SCAN v2.0")
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
             var collected: [CategoryResult] = []
-            for definition in definitions {
+            // 2.0: todas as categorias são varridas ao mesmo tempo (usa todos os núcleos do M1).
+            let jobs = definitions.map { definition in
+                Task.detached(priority: .userInitiated) {
+                    DiskScanner.scan(definition, runningBundleIDs: running, protected: protected)
+                }
+            }
+            for (index, definition) in definitions.enumerated() {
                 self.progressText = "Analisando: \(definition.title)…"
                 self.log("> VARRENDO \(definition.title.uppercased())…")
-                let result = await Task.detached(priority: .userInitiated) {
-                    DiskScanner.scan(definition, runningBundleIDs: running, protected: protected)
-                }.value
+                let result = await jobs[index].value
                 if !result.items.isEmpty { SoundFX.shared.play(.found, minInterval: 0.15) }
                 for item in result.items.prefix(8) {
                     self.log("  [+] \(formatBytes(item.size).padding(toLength: 10, withPad: " ", startingAt: 0)) \(item.subtitle)")
-                    try? await Task.sleep(nanoseconds: 25_000_000)
+                    try? await Task.sleep(nanoseconds: 6_000_000)
                 }
                 if result.items.count > 8 {
                     self.log("  … e mais \(result.items.count - 8) itens")

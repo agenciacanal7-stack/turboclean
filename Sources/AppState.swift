@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Seções do menu lateral
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, clean, large, similar, diskmap, organizer, monitor, diskhealth, startup, uninstaller, arcade, history, settings
+    case home, clean, large, similar, diskmap, organizer, monitor, diskhealth, startup, uninstaller, workshop, arcade, history, settings
 
     var id: String { rawValue }
 
@@ -20,6 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .diskhealth: return "Saúde do Disco"
         case .startup: return "Inicialização"
         case .uninstaller: return "Desinstalador"
+        case .workshop: return "Oficina"
         case .arcade: return "Fliperama"
         case .history: return "Histórico"
         case .settings: return "Ajustes"
@@ -38,6 +39,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .diskhealth: return "stethoscope"
         case .startup: return "power"
         case .uninstaller: return "xmark.app"
+        case .workshop: return "wrench.and.screwdriver.fill"
         case .arcade: return "gamecontroller.fill"
         case .history: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
@@ -48,7 +50,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         ("", [.home]),
         ("LIMPEZA", [.clean, .large, .similar, .diskmap]),
         ("ORGANIZAR", [.organizer]),
-        ("DESEMPENHO", [.monitor, .diskhealth, .startup, .uninstaller]),
+        ("DESEMPENHO", [.monitor, .workshop, .diskhealth, .startup, .uninstaller]),
         ("MISSÕES", [.arcade, .history, .settings]),
     ]
 }
