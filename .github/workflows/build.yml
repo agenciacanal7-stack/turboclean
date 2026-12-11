@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
@@ -46,3 +49,15 @@ jobs:
             build/TurboClean.pkg
             build/TurboClean.dmg
             build/*.png
+
+      - name: Publicar na página de versões
+        if: matrix.os == 'macos-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0-build${{ github.run_number }}"
+          gh release create "$TAG" build/TurboClean.pkg build/TurboClean.dmg build/*.png \
+            --repo "${{ github.repository }}" \
+            --title "TurboClean 1.0 (build ${{ github.run_number }})" \
+            --notes "Baixe o **TurboClean.pkg** e dê dois cliques para instalar." \
+            --latest
