@@ -24,7 +24,7 @@ struct Robot3DView: NSViewRepresentable {
         "Sabia que a Lixeira ainda ocupa espaço? Pois é.",
     ]
 
-    final class Coordinator: NSObject {
+    @MainActor final class Coordinator: NSObject {
         var head: SCNNode?
         var eyes: [SCNNode] = []
         var mouth: SCNNode?
@@ -44,10 +44,8 @@ struct Robot3DView: NSViewRepresentable {
             }
             SoundFX.shared.play(.click)
             if allowsTalk, let line = Robot3DView.lines.randomElement() {
-                Task { @MainActor in
-                    MascotVoice.shared.say(line, force: true)
-                    HUDCenter.shared.show("ROBÔ", line, symbol: "face.smiling")
-                }
+                MascotVoice.shared.say(line, force: true)
+                HUDCenter.shared.show("ROBÔ", line, symbol: "face.smiling")
             }
         }
     }
@@ -119,7 +117,7 @@ struct Robot3DView: NSViewRepresentable {
         face.position = SCNVector3(0, 0, 0.56)
         head.addChildNode(face)
         // Olhos
-        coordinator.eyes = [-0.3, 0.3].map { x in
+        coordinator.eyes = ([-0.3, 0.3] as [CGFloat]).map { x in
             let eye = SCNNode(geometry: SCNCapsule(capRadius: 0.11, height: 0.3))
             eye.geometry?.firstMaterial = neon(theme.secondary, emission: 1)
             eye.position = SCNVector3(x, 0.06, 0.6)
@@ -143,11 +141,11 @@ struct Robot3DView: NSViewRepresentable {
         head.addChildNode(ball)
         ball.runAction(.repeatForever(.sequence([.fadeOpacity(to: 0.2, duration: 0.4), .fadeOpacity(to: 1, duration: 0.4)])))
         // Braços
-        for x in [-0.85, 0.85] {
+        for x in [-0.85, 0.85] as [CGFloat] {
             let arm = SCNNode(geometry: SCNCapsule(capRadius: 0.13, height: 0.8))
             arm.geometry?.firstMaterial = neon(bodyColor, emission: 0.2)
             arm.position = SCNVector3(x, -0.85, 0)
-            arm.eulerAngles.z = CGFloat(x > 0 ? 0.3 : -0.3)
+            arm.eulerAngles.z = x > 0 ? 0.3 : -0.3
             root.addChildNode(arm)
             arm.runAction(.repeatForever(.sequence([
                 .rotateBy(x: 0.25, y: 0, z: 0, duration: 0.8),
@@ -217,7 +215,7 @@ struct City3DView: NSViewRepresentable {
     let entries: [MapEntry]
     let onOpen: (MapEntry) -> Void
 
-    final class Coordinator: NSObject {
+    @MainActor final class Coordinator: NSObject {
         var entries: [String: MapEntry] = [:]
         var onOpen: ((MapEntry) -> Void)?
         weak var view: SCNView?

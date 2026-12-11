@@ -534,7 +534,7 @@ struct ChestSprite: View {
                         let a = Double(i) / 10 * .pi + t * 0.8
                         var ray = Path()
                         ray.move(to: CGPoint(x: w / 2, y: h * 0.45))
-                        ray.addLine(to: CGPoint(x: w / 2 + cos(a) * w * 0.6, y: h * 0.45 - abs(sin(a)) * h * 0.6))
+                        ray.addLine(to: CGPoint(x: w / 2 + CGFloat(cos(a)) * w * 0.6, y: h * 0.45 - CGFloat(abs(sin(a))) * h * 0.6))
                         ctx.stroke(ray, with: .color(gold.opacity(0.5)), lineWidth: 3)
                     }
                 }

@@ -122,7 +122,7 @@ final class AchievementStore: ObservableObject {
 
     var info: LevelInfo { Self.levelInfo(xp) }
 
-    static func levelInfo(_ xp: Int) -> LevelInfo {
+    nonisolated static func levelInfo(_ xp: Int) -> LevelInfo {
         var level = 1
         var rest = xp
         var need = 250
