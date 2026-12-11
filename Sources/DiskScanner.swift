@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CoreServices
 
 struct CleanItem: Identifiable, Hashable, Sendable {
     let id: String
@@ -77,6 +78,11 @@ enum DiskScanner {
             switch source {
             case let .itself(url, name, bundleIDs):
                 guard fm.fileExists(atPath: url.path), !seen.contains(url.path), !isProtected(url) else { continue }
+                do {
+                    _ = try fm.contentsOfDirectory(atPath: url.path)
+                } catch {
+                    if isPermissionError(error) { needsPermission = true; continue }
+                }
                 let size = allocatedSize(of: url)
                 guard size > 0 else { continue }
                 seen.insert(url.path)
@@ -103,6 +109,7 @@ enum DiskScanner {
                     let lower = child.lastPathComponent.lowercased()
                     if def.excludedNames.contains(lower) { continue }
                     if def.excludedPrefixes.contains(where: { lower.hasPrefix($0) }) { continue }
+                    if !def.includedPrefixes.isEmpty && !def.includedPrefixes.contains(where: { lower.hasPrefix($0) }) { continue }
                     if let exts = def.allowedExtensions, !exts.contains(child.pathExtension.lowercased()) { continue }
                     if let cutoff = cutoff {
                         let date = (try? child.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
@@ -145,6 +152,85 @@ enum DiskScanner {
                     count += 1
                     if count > 50_000 { break }
                 }
+
+            case let .foldersNamed(root, names, maxDepth):
+                guard fm.fileExists(atPath: root.path) else { continue }
+                let rootDepth = root.standardizedFileURL.pathComponents.count
+                guard let enumerator = fm.enumerator(
+                    at: root,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                    options: [.skipsPackageDescendants],
+                    errorHandler: { _, _ in true }
+                ) else { continue }
+                for case let dirURL as URL in enumerator {
+                    let depth = dirURL.standardizedFileURL.pathComponents.count - rootDepth
+                    if depth == 1 {
+                        let top = dirURL.lastPathComponent.lowercased()
+                        if def.excludedPrefixes.contains(where: { top.hasPrefix($0) }) || def.excludedNames.contains(top) {
+                            enumerator.skipDescendants()
+                            continue
+                        }
+                    }
+                    if depth >= maxDepth { enumerator.skipDescendants() }
+                    guard names.contains(dirURL.lastPathComponent) else { continue }
+                    guard let v = try? dirURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                          v.isDirectory == true, v.isSymbolicLink != true else { continue }
+                    enumerator.skipDescendants()
+                    guard !seen.contains(dirURL.path), !isProtected(dirURL) else { continue }
+                    let size = allocatedSize(of: dirURL)
+                    guard size > 0 else { continue }
+                    seen.insert(dirURL.path)
+                    let relative = dirURL.pathComponents.dropFirst(rootDepth)
+                    let appName = relative.first ?? dirURL.lastPathComponent
+                    items.append(CleanItem(
+                        id: dirURL.path, url: dirURL, name: "\(appName) · \(dirURL.lastPathComponent)",
+                        subtitle: abbreviated(dirURL), size: size,
+                        inUse: def.ownerBundleIDs.contains { runningBundleIDs.contains($0) }
+                    ))
+                }
+
+            case let .containerCaches(root):
+                guard let apps = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: []) else {
+                    needsPermission = true
+                    continue
+                }
+                for app in apps {
+                    let bundle = app.lastPathComponent.lowercased()
+                    if def.excludedNames.contains(bundle) { continue }
+                    if def.excludedPrefixes.contains(where: { bundle.hasPrefix($0) }) { continue }
+                    let cacheURL = app.appendingPathComponent("Data/Library/Caches", isDirectory: true)
+                    guard fm.fileExists(atPath: cacheURL.path), !seen.contains(cacheURL.path), !isProtected(cacheURL) else { continue }
+                    let size = allocatedSize(of: cacheURL)
+                    guard size > 512 * 1024 else { continue }
+                    seen.insert(cacheURL.path)
+                    items.append(CleanItem(
+                        id: cacheURL.path, url: cacheURL, name: friendlyName(for: app),
+                        subtitle: abbreviated(cacheURL), size: size,
+                        inUse: runningBundleIDs.contains(bundle)
+                    ))
+                }
+
+            case let .unusedApps(root, days):
+                guard let apps = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+                let limit = Date().addingTimeInterval(-Double(days) * 86_400)
+                for app in apps where app.pathExtension.lowercased() == "app" {
+                    guard let bundle = Bundle(url: app) else { continue }
+                    let bundleID = (bundle.bundleIdentifier ?? "").lowercased()
+                    if bundleID.hasPrefix("com.apple.") || bundleID == appBundleIDLower || bundleID.isEmpty { continue }
+                    if app.lastPathComponent.lowercased().hasPrefix("install macos") { continue }
+                    if runningBundleIDs.contains(bundleID) { continue }
+                    guard let lastUsed = lastUsedDate(of: app) else { continue }
+                    guard lastUsed < limit else { continue }
+                    guard !seen.contains(app.path), !isProtected(app) else { continue }
+                    let size = allocatedSize(of: app)
+                    guard size > 0 else { continue }
+                    seen.insert(app.path)
+                    let daysAgo = Int(Date().timeIntervalSince(lastUsed) / 86_400)
+                    items.append(CleanItem(
+                        id: app.path, url: app, name: app.deletingPathExtension().lastPathComponent,
+                        subtitle: "Último uso há \(daysAgo) dias  •  \(abbreviated(app))", size: size, inUse: false
+                    ))
+                }
             }
         }
 
@@ -167,7 +253,10 @@ enum DiskScanner {
 
         let home = resolved(fm.homeDirectoryForCurrentUser)
         let temp = resolved(fm.temporaryDirectory)
-        guard path.hasPrefix(home + "/") || path.hasPrefix(temp + "/") || path.hasPrefix("/Volumes/") else { return false }
+        let inApplications = path.hasPrefix("/Applications/") && def.allowSensitiveRoots
+        guard path.hasPrefix(home + "/") || path.hasPrefix(temp + "/") || path.hasPrefix("/Volumes/") || inApplications else { return false }
+        // Nunca o próprio TurboClean, nunca apps da Apple.
+        if path.hasSuffix("/TurboClean.app") { return false }
 
         // Pastas protegidas pelo usuário.
         if protected.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return false }
@@ -180,7 +269,10 @@ enum DiskScanner {
             "/Library/Containers", "/Library/Group Containers",
         ].map { home + $0 }
         let isDSStore = def.id == "dsstore" && name == ".DS_Store"
-        if !isDSStore, forbidden.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return false }
+        if !isDSStore, !def.allowSensitiveRoots, forbidden.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return false }
+        // Mesmo com permissão especial, chaves, preferências, fotos, e-mails e mensagens nunca.
+        let neverEver = ["/Library/Keychains", "/Library/Preferences", "/Library/Mail", "/Library/Messages", "/Library/Photos", "/Library/Mobile Documents", "/Documents", "/Desktop", "/Pictures", "/Movies", "/Music"].map { home + $0 }
+        if neverEver.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return false }
 
         // Tem que estar exatamente onde a categoria permite.
         return def.sources.contains { source in
@@ -191,6 +283,18 @@ enum DiskScanner {
                 return parent == resolved(url.deletingLastPathComponent()) && name == url.lastPathComponent
             case let .matching(root, names):
                 return names.contains(name) && path.hasPrefix(resolved(root) + "/")
+            case let .foldersNamed(root, names, _):
+                return names.contains(name) && path.hasPrefix(resolved(root) + "/")
+            case let .containerCaches(root):
+                // .../Containers/<app>/Data/Library/Caches
+                let lib = (parent as NSString).deletingLastPathComponent
+                let data = (lib as NSString).deletingLastPathComponent
+                let appDir = (data as NSString).deletingLastPathComponent
+                return name == "Caches" && (parent as NSString).lastPathComponent == "Library"
+                    && (lib as NSString).lastPathComponent == "Data"
+                    && (appDir as NSString).deletingLastPathComponent == resolved(root)
+            case let .unusedApps(root, _):
+                return parent == resolved(root) && name.lowercased().hasSuffix(".app")
             }
         }
     }
@@ -204,7 +308,9 @@ enum DiskScanner {
 
     static func effectiveMode(for def: CategoryDefinition, safeMode: Bool) -> RemovalMode {
         if alwaysPermanent.contains(def.id) { return .deletePermanently }
-        return safeMode ? .moveToTrash : def.removal
+        if def.removal == .moveToTrash { return .moveToTrash }
+        if def.personal && safeMode { return .moveToTrash }
+        return .deletePermanently
     }
 
     static func remove(_ item: CleanItem, definition def: CategoryDefinition, safeMode: Bool, protected: [String]) -> RemovalOutcome {
@@ -256,6 +362,15 @@ enum DiskScanner {
             return true
         }
         return false
+    }
+
+    static let appBundleIDLower = CategoryCatalog.appBundleID.lowercased()
+
+    /// Data em que o app foi aberto pela última vez (Spotlight).
+    static func lastUsedDate(of app: URL) -> Date? {
+        guard let item = MDItemCreateWithURL(kCFAllocatorDefault, app as CFURL) else { return nil }
+        if let date = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date { return date }
+        return nil
     }
 
     static func abbreviated(_ url: URL) -> String {

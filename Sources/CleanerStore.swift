@@ -5,6 +5,14 @@ struct CleanReport {
     let freed: Int64
     let movedToTrash: Int64
     let failures: Int
+    var scoreBefore: Double = 0
+    var scoreAfter: Double = 0
+}
+
+/// O macOS deixa este app ler pastas protegidas (Lixeira, WhatsApp…)?
+func hasFullDiskAccess() -> Bool {
+    let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash").path
+    return (try? FileManager.default.contentsOfDirectory(atPath: trash)) != nil
 }
 
 @MainActor
@@ -19,6 +27,14 @@ final class CleanerStore: ObservableObject {
     @Published var showCelebration = false
     @Published private(set) var scannedVolumeID: String?
     @Published private(set) var lastScanDate: Date?
+    @Published private(set) var cleanProgress: Double = 0
+    @Published private(set) var freedSoFar: Int64 = 0
+    @Published private(set) var currentItemName = ""
+    @Published private(set) var fullDiskAccess = hasFullDiskAccess()
+
+    func resultsIn(_ group: CategoryGroup) -> [CategoryResult] {
+        visibleResults.filter { $0.definition.group == group }
+    }
 
     var isBusy: Bool { isScanning || isCleaning }
 
@@ -47,6 +63,7 @@ final class CleanerStore: ObservableObject {
     }
 
     private func log(_ line: String) {
+        SoundFX.shared.play(.scanTick, minInterval: 0.05)
         logLines.append(line)
         if logLines.count > 60 { logLines.removeFirst(logLines.count - 60) }
     }
@@ -56,6 +73,7 @@ final class CleanerStore: ObservableObject {
     func scan(volume: VolumeInfo?, protected: [String]) {
         guard !isBusy else { return }
         isScanning = true
+        fullDiskAccess = hasFullDiskAccess()
         results = []
         logLines = []
         progressText = "Preparando a análise…"
@@ -73,6 +91,7 @@ final class CleanerStore: ObservableObject {
                 let result = await Task.detached(priority: .userInitiated) {
                     DiskScanner.scan(definition, runningBundleIDs: running, protected: protected)
                 }.value
+                if !result.items.isEmpty { SoundFX.shared.play(.found, minInterval: 0.15) }
                 for item in result.items.prefix(8) {
                     self.log("  [+] \(formatBytes(item.size).padding(toLength: 10, withPad: " ", startingAt: 0)) \(item.subtitle)")
                     try? await Task.sleep(nanoseconds: 25_000_000)
@@ -88,7 +107,7 @@ final class CleanerStore: ObservableObject {
             }
 
             var defaultSelection = Set<String>()
-            for result in collected where result.definition.selectedByDefault {
+            for result in collected where result.definition.selectedByDefault && !result.needsPermission {
                 for item in result.items where !item.inUse {
                     defaultSelection.insert(item.id)
                 }
@@ -110,6 +129,12 @@ final class CleanerStore: ObservableObject {
         guard !work.isEmpty else { return }
         isCleaning = true
         lastReport = nil
+        cleanProgress = 0
+        freedSoFar = 0
+        let junkBefore = totalSize
+        let selectedBytes = selectedSize
+        let scoreBefore = healthScore(volume: volume, junk: junkBefore)
+        SoundFX.shared.play(.turbo)
         log("> INICIANDO LIMPEZA…")
 
         Task {
@@ -120,6 +145,8 @@ final class CleanerStore: ObservableObject {
                 let definition = entry.definition
                 let item = entry.item
                 self.progressText = "Limpando \(index + 1) de \(work.count): \(item.name)"
+                self.currentItemName = item.name
+                self.cleanProgress = Double(index) / Double(work.count)
                 let outcome = await Task.detached(priority: .userInitiated) {
                     DiskScanner.remove(item, definition: definition, safeMode: safeMode, protected: protected)
                 }.value
@@ -129,12 +156,22 @@ final class CleanerStore: ObservableObject {
                     freed += outcome.freed
                 }
                 if outcome.failed { failures += 1 }
+                self.freedSoFar = freed + trashed
+                SoundFX.shared.play(.zap, minInterval: 0.09)
                 self.log("  [\(outcome.failed ? "~" : "x")] \(item.name)")
             }
-            let report = CleanReport(freed: freed, movedToTrash: trashed, failures: failures)
+            self.cleanProgress = 1
+            var after: VolumeInfo? = volume
+            if let v = volume {
+                after = VolumeInfo(id: v.id, url: v.url, name: v.name, total: v.total, free: min(v.total, v.free + freed), isRoot: v.isRoot, isInternal: v.isInternal)
+            }
+            let scoreAfter = healthScore(volume: after, junk: max(0, junkBefore - min(selectedBytes, freed + trashed)))
+            let report = CleanReport(freed: freed, movedToTrash: trashed, failures: failures, scoreBefore: scoreBefore, scoreAfter: max(scoreBefore, scoreAfter))
+            try? await Task.sleep(nanoseconds: 400_000_000)
             self.lastReport = report
             self.isCleaning = false
             self.showCelebration = true
+            SoundFX.shared.play(.success)
 
             var detail = "\(work.count) itens limpos"
             if trashed > 0 { detail += " • \(formatBytes(trashed)) enviados para a Lixeira" }
@@ -173,9 +210,9 @@ final class CleanerStore: ObservableObject {
         if emptyTrash > 0 {
             lines.append("• Esvaziar \(formatBytes(emptyTrash)) da Lixeira. Isso não pode ser desfeito.")
         }
-        if safeMode {
+        if safeMode && toTrash > 0 {
             lines.append("")
-            lines.append("Modo seguro ligado: o que for para a Lixeira pode ser recuperado até você esvaziá-la.")
+            lines.append("Modo seguro: itens pessoais vão para a Lixeira e podem ser recuperados até você esvaziá-la.")
         }
         lines.append("")
         lines.append("Documentos, fotos, músicas, senhas e arquivos do sistema nunca são tocados.")

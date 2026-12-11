@@ -108,7 +108,10 @@ struct LargeFilesView: View {
         }
         .alert("Mandar para a Lixeira?", isPresented: $showConfirm) {
             Button("Cancelar", role: .cancel) {}
-            Button("Mandar para a Lixeira") { store.moveSelectedToTrash(history: history, protected: app.protectedFolders) }
+            Button("Mandar para a Lixeira") {
+                SoundFX.shared.play(.zap)
+                store.moveSelectedToTrash(history: history, protected: app.protectedFolders)
+            }
         } message: {
             Text("\(store.selected.count) arquivos (\(formatBytes(store.selectedSize))) vão para a Lixeira. Dá para recuperar até você esvaziar a Lixeira.")
         }

@@ -77,6 +77,7 @@ struct HomeView: View {
                     // Botão TURBO
                     HStack(spacing: 20) {
                         Button {
+                            SoundFX.shared.play(.turbo)
                             app.section = .clean
                             cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                         } label: {
@@ -102,6 +103,29 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .neonPanel(theme, color: theme.secondary)
 
+                    // Como funciona
+                    HStack(spacing: 12) {
+                        howTo(theme, "1", "ANALISAR", "Clique em TURBO. Ele varre o disco atrás de lixo.", "magnifyingglass")
+                        howTo(theme, "2", "REVISAR", "O lixo seguro já vem marcado. O resto, você decide.", "checklist")
+                        howTo(theme, "3", "LIMPAR", "Um clique e pronto. Ele mostra quanto liberou.", "bolt.fill")
+                    }
+
+                    if !cleaner.fullDiskAccess {
+                        HStack(spacing: 12) {
+                            Image(systemName: "lock.open.trianglebadge.exclamationmark")
+                                .font(.system(size: 20))
+                                .foregroundColor(theme.danger)
+                            Text("Dica: libere o “Acesso Total ao Disco” para o TurboClean limpar também a Lixeira e o WhatsApp.")
+                                .font(.mono(11))
+                                .foregroundColor(theme.text)
+                            Spacer()
+                            Button("Abrir Ajustes") { cleaner.openFullDiskAccessSettings() }
+                                .buttonStyle(NeonButtonStyle(color: theme.danger))
+                        }
+                        .padding(12)
+                        .neonPanel(theme, color: theme.danger, glow: false)
+                    }
+
                     // Placar
                     HStack(spacing: 14) {
                         stat(theme, "LIBERADO NO TOTAL", formatBytes(history.totalFreed), "arrow.down.circle")
@@ -113,6 +137,31 @@ struct HomeView: View {
                 .padding(26)
             }
         }
+    }
+
+    private func howTo(_ theme: Theme, _ n: String, _ title: String, _ text: String, _ symbol: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(n)
+                .font(.mono(16, .black))
+                .foregroundColor(theme.background)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(theme.primary))
+                .neonGlow(theme.primary, radius: 5)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Image(systemName: symbol).font(.system(size: 11, weight: .bold))
+                    Text(title).font(.mono(12, .black))
+                }
+                .foregroundColor(theme.primary)
+                Text(text)
+                    .font(.mono(10))
+                    .foregroundColor(theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonPanel(theme, glow: false)
     }
 
     private func legend(_ color: Color, _ label: String, _ value: String) -> some View {

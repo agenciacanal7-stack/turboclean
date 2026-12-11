@@ -67,6 +67,7 @@ struct HistoryView: View {
                         }
                         if entry.canUndo {
                             Button {
+                                SoundFX.shared.play(.undo)
                                 history.undo(entry)
                             } label: {
                                 Label("Desfazer", systemImage: "arrow.uturn.backward")
@@ -121,10 +122,10 @@ struct SettingsView: View {
                 section(theme, "MODO SEGURO") {
                     Toggle(isOn: $app.safeMode) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Mandar tudo para a Lixeira primeiro")
+                            Text("Coisas pessoais vão para a Lixeira primeiro")
                                 .font(.mono(13, .bold))
                                 .foregroundColor(theme.text)
-                            Text("Ligado: caches e temporários vão para a Lixeira, e você pode recuperar até esvaziá-la. Desligado: são apagados direto (o Mac recria esses arquivos). A Lixeira em si sempre é esvaziada de vez.")
+                            Text("Ligado: mídias do WhatsApp e do Telegram vão para a Lixeira e podem ser recuperadas até você esvaziá-la. Instaladores, apps e backups sempre vão para a Lixeira. Caches, logs e temporários são apagados direto, para liberar espaço de verdade (o Mac recria esses arquivos).")
                                 .font(.mono(10))
                                 .foregroundColor(theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -194,12 +195,20 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    Button("Ver o tour de boas-vindas de novo") {
+                        app.showTour = true
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.primary))
                     Toggle(isOn: $app.bootEnabled) {
                         Text("Mostrar a tela de boot ao abrir")
                             .font(.mono(12))
                             .foregroundColor(theme.text)
                     }
                     .toggleStyle(.switch)
+                }
+
+                section(theme, "EFEITOS SONOROS") {
+                    SoundSettings(theme: theme)
                 }
 
                 section(theme, "PERMISSÕES") {
@@ -215,7 +224,7 @@ struct SettingsView: View {
                     .buttonStyle(NeonButtonStyle(color: theme.accent))
                 }
 
-                Text("TURBOCLEAN v1.0 • feito sob medida para o Micael")
+                Text("TURBOCLEAN v1.1 • feito sob medida para o Micael")
                     .font(.mono(9))
                     .foregroundColor(theme.dim)
             }
@@ -233,5 +242,44 @@ struct SettingsView: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .neonPanel(theme, glow: false)
+    }
+}
+
+
+struct SoundSettings: View {
+    let theme: Theme
+    @State private var enabled = SoundFX.shared.enabled
+    @State private var volume = Double(SoundFX.shared.volume)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: $enabled) {
+                Text("Sons 8-bit (boot, cliques, varredura, laser e fanfarra)")
+                    .font(.mono(12))
+                    .foregroundColor(theme.text)
+            }
+            .toggleStyle(.switch)
+            .onChange(of: enabled) { on in
+                SoundFX.shared.enabled = on
+                if on { SoundFX.shared.play(.found) }
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "speaker.fill").foregroundColor(theme.dim)
+                Slider(value: $volume, in: 0...1) { editing in
+                    if !editing { SoundFX.shared.play(.click) }
+                }
+                .frame(maxWidth: 280)
+                .onChange(of: volume) { v in SoundFX.shared.volume = Float(v) }
+                Image(systemName: "speaker.wave.3.fill").foregroundColor(theme.dim)
+            }
+            .disabled(!enabled)
+            HStack(spacing: 8) {
+                Button("Testar boot") { SoundFX.shared.play(.boot) }
+                Button("Testar laser") { SoundFX.shared.play(.zap) }
+                Button("Testar fanfarra") { SoundFX.shared.play(.success) }
+            }
+            .buttonStyle(NeonButtonStyle(color: theme.accent))
+            .disabled(!enabled)
+        }
     }
 }

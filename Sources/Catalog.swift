@@ -2,10 +2,18 @@ import Foundation
 
 /// Como um item é removido.
 enum RemovalMode: Sendable {
-    /// Apaga de vez (usado só para arquivos que o Mac recria sozinho, e para esvaziar a Lixeira).
+    /// Apaga de vez (arquivos que o Mac recria sozinho, e esvaziar a Lixeira).
     case deletePermanently
     /// Envia para a Lixeira (dá para recuperar).
     case moveToTrash
+}
+
+/// Seção onde o card aparece.
+enum CategoryGroup: Sendable {
+    /// Lixo de verdade: vem marcado.
+    case safe
+    /// Coisas suas que provavelmente não servem mais: você revisa.
+    case review
 }
 
 /// De onde vêm os itens de uma categoria.
@@ -16,6 +24,12 @@ enum Source: Sendable {
     case itself(URL, name: String, bundleIDs: [String])
     /// Procura, dentro desta pasta e subpastas, arquivos com estes nomes exatos (ex.: .DS_Store).
     case matching(URL, names: Set<String>)
+    /// Procura pastas com estes nomes (ex.: "Code Cache") até certa profundidade.
+    case foldersNamed(URL, names: Set<String>, maxDepth: Int)
+    /// Para cada app em ~/Library/Containers, a pasta Data/Library/Caches dele.
+    case containerCaches(URL)
+    /// Apps (.app) nesta pasta que não são abertos há muitos dias.
+    case unusedApps(URL, days: Int)
 }
 
 struct CategoryDefinition: Sendable {
@@ -25,18 +39,56 @@ struct CategoryDefinition: Sendable {
     let symbol: String
     let sources: [Source]
     let removal: RemovalMode
-    /// Se verdadeiro, apaga o conteúdo das pastas mas mantém a pasta em si (mais seguro para apps).
+    let group: CategoryGroup
+    /// Conteúdo pessoal (ex.: mídias do WhatsApp): no modo seguro vai para a Lixeira.
+    let personal: Bool
+    /// Apaga o conteúdo das pastas mas mantém a pasta (mais seguro para apps).
     let keepFolders: Bool
     let selectedByDefault: Bool
     let hideWhenEmpty: Bool
+    /// Permite pastas que normalmente são bloqueadas (Containers, Application Support, Applications),
+    /// sempre presas às fontes exatas desta categoria.
+    let allowSensitiveRoots: Bool
     /// Nomes (em minúsculas) que nunca são tocados.
     let excludedNames: Set<String>
     /// Prefixos (em minúsculas) que nunca são tocados.
     let excludedPrefixes: [String]
+    /// Só inclui itens cujo nome começa com um destes (em minúsculas).
+    let includedPrefixes: [String]
     /// Só inclui itens mais antigos que isso (em dias).
     let minAgeDays: Int?
     /// Só inclui arquivos com estas extensões (em minúsculas).
     let allowedExtensions: Set<String>?
+    /// Apps cujo cache está nesta categoria (para avisar "app aberto").
+    let ownerBundleIDs: [String]
+
+    init(
+        id: String, title: String, detail: String, symbol: String, sources: [Source],
+        removal: RemovalMode = .deletePermanently, group: CategoryGroup = .safe, personal: Bool = false,
+        keepFolders: Bool = false, selectedByDefault: Bool = true, hideWhenEmpty: Bool = false,
+        allowSensitiveRoots: Bool = false, excludedNames: Set<String> = [], excludedPrefixes: [String] = [],
+        includedPrefixes: [String] = [], minAgeDays: Int? = nil, allowedExtensions: Set<String>? = nil,
+        ownerBundleIDs: [String] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.sources = sources
+        self.removal = removal
+        self.group = group
+        self.personal = personal
+        self.keepFolders = keepFolders
+        self.selectedByDefault = selectedByDefault
+        self.hideWhenEmpty = hideWhenEmpty
+        self.allowSensitiveRoots = allowSensitiveRoots
+        self.excludedNames = excludedNames
+        self.excludedPrefixes = excludedPrefixes
+        self.includedPrefixes = includedPrefixes
+        self.minAgeDays = minAgeDays
+        self.allowedExtensions = allowedExtensions
+        self.ownerBundleIDs = ownerBundleIDs
+    }
 }
 
 enum CategoryCatalog {
@@ -69,6 +121,17 @@ enum CategoryCatalog {
     ]
     static let protectedCachePrefixes: [String] = ["com.apple.cloud", "com.apple.icloud", "com.apple.bird"]
 
+    static let whatsAppBundleIDs = ["net.whatsapp.whatsapp", "desktop.whatsapp", "whatsapp"]
+    static let telegramBundleIDs = ["ru.keepcoder.telegram", "org.telegram.desktop", "com.tdesktop.telegram"]
+
+    /// Pastas de cache que apps feitos em Chromium/Electron (Chrome, Slack, Discord, VS Code, Teams, Spotify…)
+    /// guardam dentro de Application Support.
+    static let chromiumCacheFolders: Set<String> = [
+        "Cache", "Code Cache", "GPUCache", "CacheStorage", "ShaderCache", "GrShaderCache",
+        "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "Media Cache", "Application Cache",
+        "Crashpad",
+    ]
+
     static func all(for volume: VolumeInfo?) -> [CategoryDefinition] {
         guard let volume = volume, !volume.isRoot else { return internalDisk() }
         return external(volume)
@@ -84,30 +147,14 @@ enum CategoryCatalog {
                 title: "Lixeira deste disco",
                 detail: "Arquivos apagados deste disco que ainda ocupam espaço nele.",
                 symbol: "trash",
-                sources: [.childrenOf(trashes)],
-                removal: .deletePermanently,
-                keepFolders: false,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: nil
+                sources: [.childrenOf(trashes)]
             ),
             CategoryDefinition(
                 id: "dsstore",
                 title: "Arquivos .DS_Store",
-                detail: "Arquivinhos invisíveis que o Finder cria em cada pasta para lembrar a posição dos ícones. O Mac recria se precisar.",
+                detail: "Arquivinhos invisíveis que o Finder cria em cada pasta. O Mac recria se precisar.",
                 symbol: "eye.slash",
-                sources: [.matching(volume.url, names: [".DS_Store"])],
-                removal: .deletePermanently,
-                keepFolders: false,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: nil
+                sources: [.matching(volume.url, names: [".DS_Store"])]
             ),
         ]
     }
@@ -117,30 +164,30 @@ enum CategoryCatalog {
         let home = fm.homeDirectoryForCurrentUser
         let library = home.appendingPathComponent("Library", isDirectory: true)
         let caches = library.appendingPathComponent("Caches", isDirectory: true)
+        let appSupport = library.appendingPathComponent("Application Support", isDirectory: true)
+        let containers = library.appendingPathComponent("Containers", isDirectory: true)
+        let groupContainers = library.appendingPathComponent("Group Containers", isDirectory: true)
         let developer = library.appendingPathComponent("Developer", isDirectory: true)
         let xcode = developer.appendingPathComponent("Xcode", isDirectory: true)
+        let downloads = home.appendingPathComponent("Downloads", isDirectory: true)
 
         let browserSources: [Source] = browsers.map {
             .itself(caches.appendingPathComponent($0.path, isDirectory: true), name: $0.name, bundleIDs: $0.bundleIDs)
         }
-        // Pastas de navegador ficam fora da categoria "Cache de aplicativos" para não contar duas vezes.
         let browserTopFolders = Set(browsers.map { String($0.path.split(separator: "/").first ?? "").lowercased() })
 
+        let waGroup = groupContainers.appendingPathComponent("group.net.whatsapp.WhatsApp.shared", isDirectory: true)
+        let telegramGroup = groupContainers.appendingPathComponent("6N38VWS5BX.ru.keepcoder.Telegram/stable", isDirectory: true)
+
         return [
+            // MARK: Limpeza segura (lixo de verdade)
             CategoryDefinition(
                 id: "browsers",
                 title: "Cache dos navegadores",
-                detail: "Cópias de páginas e imagens guardadas pelo Safari, Chrome, Firefox, Edge e outros. São baixadas de novo quando precisar. Seus favoritos, senhas e histórico não são tocados.",
+                detail: "Cópias de páginas e imagens do Safari, Chrome, Firefox, Edge e outros. Favoritos, senhas e histórico não são tocados.",
                 symbol: "globe",
                 sources: browserSources,
-                removal: .deletePermanently,
-                keepFolders: true,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: nil
+                keepFolders: true
             ),
             CategoryDefinition(
                 id: "appcaches",
@@ -148,29 +195,38 @@ enum CategoryCatalog {
                 detail: "Arquivos temporários que os apps guardam para abrir mais rápido. Cada app recria o que precisar.",
                 symbol: "square.stack.3d.up",
                 sources: [.childrenOf(caches)],
-                removal: .deletePermanently,
                 keepFolders: true,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
                 excludedNames: protectedCacheNames.union(browserTopFolders),
-                excludedPrefixes: protectedCachePrefixes,
-                minAgeDays: nil,
-                allowedExtensions: nil
+                excludedPrefixes: protectedCachePrefixes
+            ),
+            CategoryDefinition(
+                id: "sandboxcaches",
+                title: "Cache de apps da App Store",
+                detail: "Os apps da App Store e da Apple (Mail, Mensagens, Música, Notas…) guardam o cache num lugar escondido. Só o cache é apagado, nunca seus dados.",
+                symbol: "app.badge",
+                sources: [.containerCaches(containers)],
+                keepFolders: true,
+                allowSensitiveRoots: true,
+                excludedNames: protectedCacheNames.union(["net.whatsapp.whatsapp", "desktop.whatsapp", "ru.keepcoder.telegram"]),
+                excludedPrefixes: protectedCachePrefixes
+            ),
+            CategoryDefinition(
+                id: "chromiumcaches",
+                title: "Cache interno de apps (Chrome, Slack, Discord, VS Code…)",
+                detail: "Apps feitos com tecnologia de navegador guardam caches gigantes dentro da pasta de suporte. São recriados quando o app abre.",
+                symbol: "cpu",
+                sources: [.foldersNamed(appSupport, names: chromiumCacheFolders, maxDepth: 5)],
+                keepFolders: true,
+                allowSensitiveRoots: true,
+                excludedPrefixes: ["com.apple.", "mobilesync", "addressbook", "callhistory", "knowledge", "clouddocs", "icloud"]
             ),
             CategoryDefinition(
                 id: "logs",
                 title: "Registros (logs) e relatórios de erro",
-                detail: "Anotações que os apps fazem sobre o que aconteceu, inclusive relatórios de travamentos. Não são necessárias para nada funcionar.",
+                detail: "Anotações que os apps fazem sobre o que aconteceu, inclusive relatórios de travamentos. Não fazem falta.",
                 symbol: "doc.text.magnifyingglass",
                 sources: [.childrenOf(library.appendingPathComponent("Logs", isDirectory: true))],
-                removal: .deletePermanently,
-                keepFolders: true,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: nil
+                keepFolders: true
             ),
             CategoryDefinition(
                 id: "temp",
@@ -178,48 +234,12 @@ enum CategoryCatalog {
                 detail: "Sobras temporárias com mais de 3 dias. Os recentes ficam, porque podem estar em uso.",
                 symbol: "clock.arrow.circlepath",
                 sources: [.childrenOf(fm.temporaryDirectory)],
-                removal: .deletePermanently,
-                keepFolders: false,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
-                excludedNames: [],
                 excludedPrefixes: [appBundleID],
-                minAgeDays: 3,
-                allowedExtensions: nil
-            ),
-            CategoryDefinition(
-                id: "trash",
-                title: "Lixeira",
-                detail: "Arquivos que você já jogou fora. Esvaziar a Lixeira é definitivo.",
-                symbol: "trash",
-                sources: [.childrenOf(home.appendingPathComponent(".Trash", isDirectory: true))],
-                removal: .deletePermanently,
-                keepFolders: false,
-                selectedByDefault: true,
-                hideWhenEmpty: false,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: nil
-            ),
-            CategoryDefinition(
-                id: "installers",
-                title: "Instaladores na pasta Downloads",
-                detail: "Arquivos .dmg e .pkg usados para instalar programas. Depois de instalado, normalmente não servem mais. Vão para a Lixeira, então dá para recuperar.",
-                symbol: "shippingbox",
-                sources: [.childrenOf(home.appendingPathComponent("Downloads", isDirectory: true))],
-                removal: .moveToTrash,
-                keepFolders: false,
-                selectedByDefault: false,
-                hideWhenEmpty: false,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: ["dmg", "pkg", "mpkg"]
+                minAgeDays: 3
             ),
             CategoryDefinition(
                 id: "developer",
-                title: "Arquivos de programação (Xcode, npm)",
+                title: "Arquivos de programação (Xcode, npm, Gradle)",
                 detail: "Dados de compilação e caches de ferramentas de programação. São recriados quando necessário.",
                 symbol: "hammer",
                 sources: [
@@ -228,15 +248,104 @@ enum CategoryCatalog {
                     .childrenOf(xcode.appendingPathComponent("watchOS DeviceSupport", isDirectory: true)),
                     .childrenOf(developer.appendingPathComponent("CoreSimulator/Caches", isDirectory: true)),
                     .itself(home.appendingPathComponent(".npm/_cacache", isDirectory: true), name: "Cache do npm", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".gradle/caches", isDirectory: true), name: "Cache do Gradle", bundleIDs: []),
                 ],
-                removal: .deletePermanently,
-                keepFolders: false,
-                selectedByDefault: true,
+                hideWhenEmpty: true
+            ),
+            CategoryDefinition(
+                id: "trash",
+                title: "Lixeira",
+                detail: "Arquivos que você já jogou fora. Esvaziar a Lixeira é definitivo.",
+                symbol: "trash",
+                sources: [.childrenOf(home.appendingPathComponent(".Trash", isDirectory: true))]
+            ),
+
+            // MARK: Mensageiros
+            CategoryDefinition(
+                id: "whatsapp",
+                title: "WhatsApp: fotos, vídeos e áudios recebidos",
+                detail: "Tudo o que o WhatsApp do computador baixou das conversas. As mensagens continuam, e as mídias seguem no seu celular. Feche o WhatsApp antes.",
+                symbol: "message.fill",
+                sources: [
+                    .itself(waGroup.appendingPathComponent("Message/Media", isDirectory: true), name: "Mídias das conversas", bundleIDs: whatsAppBundleIDs),
+                    .itself(containers.appendingPathComponent("net.whatsapp.WhatsApp/Data/Library/Caches", isDirectory: true), name: "Cache do WhatsApp", bundleIDs: whatsAppBundleIDs),
+                    .itself(containers.appendingPathComponent("desktop.WhatsApp/Data/Library/Caches", isDirectory: true), name: "Cache do WhatsApp (versão antiga)", bundleIDs: whatsAppBundleIDs),
+                    .itself(appSupport.appendingPathComponent("WhatsApp/Cache", isDirectory: true), name: "Cache do WhatsApp (versão web)", bundleIDs: whatsAppBundleIDs),
+                ],
+                personal: true,
+                keepFolders: true,
+                allowSensitiveRoots: true,
+                ownerBundleIDs: whatsAppBundleIDs
+            ),
+            CategoryDefinition(
+                id: "telegram",
+                title: "Telegram: mídias em cache",
+                detail: "Fotos, vídeos e arquivos que o Telegram guardou. Ficam salvos na nuvem do Telegram e baixam de novo se você abrir.",
+                symbol: "paperplane.fill",
+                sources: [
+                    .foldersNamed(telegramGroup, names: ["media"], maxDepth: 3),
+                    .foldersNamed(appSupport.appendingPathComponent("Telegram Desktop", isDirectory: true), names: ["user_data", "cache"], maxDepth: 3),
+                ],
+                personal: true,
+                keepFolders: true,
                 hideWhenEmpty: true,
-                excludedNames: [],
-                excludedPrefixes: [],
-                minAgeDays: nil,
-                allowedExtensions: nil
+                allowSensitiveRoots: true,
+                ownerBundleIDs: telegramBundleIDs
+            ),
+
+            // MARK: Revise antes
+            CategoryDefinition(
+                id: "installers",
+                title: "Instaladores antigos",
+                detail: "Arquivos .dmg, .pkg e .iso em Downloads, atualizações antigas de iPhone/iPad e instaladores do macOS. Depois de instalado, não servem mais.",
+                symbol: "shippingbox",
+                sources: [
+                    .childrenOf(downloads),
+                    .childrenOf(library.appendingPathComponent("iTunes/iPhone Software Updates", isDirectory: true)),
+                    .childrenOf(library.appendingPathComponent("iTunes/iPad Software Updates", isDirectory: true)),
+                ],
+                removal: .moveToTrash,
+                group: .review,
+                allowedExtensions: ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip"]
+            ),
+            CategoryDefinition(
+                id: "macinstallers",
+                title: "Instaladores do macOS",
+                detail: "Apps “Instalar macOS…” que ficam na pasta Aplicativos depois de uma atualização. Ocupam de 12 a 15 GB cada.",
+                symbol: "arrow.down.app",
+                sources: [.childrenOf(URL(fileURLWithPath: "/Applications", isDirectory: true))],
+                removal: .moveToTrash,
+                group: .review,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true,
+                includedPrefixes: ["install macos", "instalar macos", "install os x"],
+                allowedExtensions: ["app"]
+            ),
+            CategoryDefinition(
+                id: "unusedapps",
+                title: "Apps sem uso há mais de 4 meses",
+                detail: "Programas que você não abre há muito tempo. Vão para a Lixeira, então dá para recuperar. Revise com calma.",
+                symbol: "app.dashed",
+                sources: [
+                    .unusedApps(URL(fileURLWithPath: "/Applications", isDirectory: true), days: 120),
+                    .unusedApps(home.appendingPathComponent("Applications", isDirectory: true), days: 120),
+                ],
+                removal: .moveToTrash,
+                group: .review,
+                selectedByDefault: false,
+                allowSensitiveRoots: true
+            ),
+            CategoryDefinition(
+                id: "iosbackups",
+                title: "Backups antigos de iPhone/iPad",
+                detail: "Cópias de segurança de aparelhos feitas pelo Finder. Se você usa backup no iCloud, normalmente não precisa delas.",
+                symbol: "iphone",
+                sources: [.childrenOf(appSupport.appendingPathComponent("MobileSync/Backup", isDirectory: true))],
+                removal: .moveToTrash,
+                group: .review,
+                selectedByDefault: false,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true
             ),
         ]
     }

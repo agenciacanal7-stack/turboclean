@@ -131,6 +131,102 @@ struct NeonButtonStyle: ButtonStyle {
             .shadow(color: color.opacity(isEnabled ? (prominent ? 0.9 : 0.5) : 0), radius: prominent ? 12 : 6)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(isEnabled ? 1 : 0.35)
+            .onChange(of: configuration.isPressed) { pressed in
+                if pressed { SoundFX.shared.play(.click) }
+            }
+    }
+}
+
+// MARK: - Texto com glitch (separação RGB tremida)
+
+struct GlitchText: View {
+    let text: String
+    let font: Font
+    let color: Color
+    let theme: Theme
+    var intensity: CGFloat = 1
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.07)) { context in
+            let seed = context.date.timeIntervalSinceReferenceDate
+            let burst = sin(seed * 3.1) > 0.55
+            let dx: CGFloat = burst ? CGFloat.random(in: -4...4) * intensity : CGFloat.random(in: -1...1) * intensity
+            let dy: CGFloat = burst ? CGFloat.random(in: -2...2) * intensity : 0
+            ZStack {
+                Text(text).font(font).foregroundColor(theme.secondary.opacity(0.85)).offset(x: -dx, y: dy)
+                Text(text).font(font).foregroundColor(theme.primary.opacity(0.85)).offset(x: dx, y: -dy)
+                Text(text).font(font).foregroundColor(color)
+                    .offset(x: burst ? CGFloat.random(in: -2...2) : 0)
+            }
+            .neonGlow(theme.primary, radius: 6)
+        }
+    }
+}
+
+// MARK: - Barra de progresso neon
+
+struct NeonProgressBar: View {
+    let theme: Theme
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 4).fill(theme.dim.opacity(0.2))
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(LinearGradient(colors: [theme.primary, theme.secondary], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(6, geo.size.width * CGFloat(min(1, max(0, value)))))
+                    .neonGlow(theme.secondary, radius: 6)
+                // Segmentos estilo anos 80
+                HStack(spacing: 4) {
+                    ForEach(0..<40, id: \.self) { _ in
+                        Rectangle().fill(Color.black.opacity(0.35)).frame(width: 2)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        .frame(height: 14)
+        .animation(.easeOut(duration: 0.25), value: value)
+    }
+}
+
+// MARK: - Passos 1-2-3
+
+struct StepsIndicator: View {
+    let theme: Theme
+    /// 0 = analisar, 1 = revisar, 2 = limpar, 3 = concluído
+    let current: Int
+
+    private let steps = [("1", "ANALISAR", "magnifyingglass"), ("2", "REVISAR", "checklist"), ("3", "LIMPAR", "bolt.fill")]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<steps.count, id: \.self) { i in
+                let done = i < current
+                let active = i == current
+                HStack(spacing: 6) {
+                    ZStack {
+                        Circle()
+                            .fill(done || active ? theme.primary : theme.panel)
+                            .frame(width: 22, height: 22)
+                            .overlay(Circle().stroke(theme.primary.opacity(0.7), lineWidth: 1))
+                        Image(systemName: done ? "checkmark" : steps[i].2)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(done || active ? theme.background : theme.dim)
+                    }
+                    .shadow(color: active ? theme.primary : .clear, radius: 6)
+                    Text(steps[i].1)
+                        .font(.mono(10, active ? .black : .bold))
+                        .foregroundColor(active ? theme.primary : (done ? theme.text : theme.dim))
+                }
+                if i < steps.count - 1 {
+                    Rectangle()
+                        .fill(done ? theme.primary : theme.dim.opacity(0.4))
+                        .frame(width: 26, height: 2)
+                }
+            }
+        }
     }
 }
 
@@ -444,7 +540,10 @@ struct NeonCheckBox: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            SoundFX.shared.play(.toggle)
+            action()
+        } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(state == .off ? theme.dim : theme.primary, lineWidth: 1.5)

@@ -49,7 +49,15 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if cleaner.isCleaning {
+                CleaningOverlay()
+                    .transition(.opacity)
+            }
             ScanlinesOverlay().ignoresSafeArea()
+            if app.showTour && !app.showBoot {
+                TourView()
+                    .transition(.opacity)
+            }
             if cleaner.showCelebration, let report = cleaner.lastReport {
                 CelebrationView(report: report) { cleaner.showCelebration = false }
                     .transition(.opacity)
@@ -85,7 +93,7 @@ struct SidebarView: View {
                     + Text("CLEAN")
                         .font(.mono(18, .black))
                         .foregroundColor(theme.secondary)
-                    Text("v1.0 // MAC MINI M1")
+                    Text("v1.1 // MAC MINI M1")
                         .font(.mono(9))
                         .foregroundColor(theme.dim)
                 }
@@ -97,6 +105,7 @@ struct SidebarView: View {
             ForEach(AppSection.allCases) { section in
                 let selected = app.section == section
                 Button {
+                    if app.section != section { SoundFX.shared.play(.click) }
                     app.section = section
                 } label: {
                     HStack(spacing: 12) {
@@ -209,7 +218,7 @@ struct BootView: View {
     @State private var cursorOn = true
 
     private let lines = [
-        "TURBOCLEAN OS v1.0  (C) 2026",
+        "TURBOCLEAN OS v1.1  (C) 2026",
         "PROCESSADOR APPLE M1 ............ OK",
         "MEMÓRIA ......................... OK",
         "VERIFICANDO DISCOS .............. OK",
@@ -248,8 +257,13 @@ struct BootView: View {
                 try? await Task.sleep(nanoseconds: 170_000_000)
                 visibleLines = i
                 cursorOn.toggle()
+                if i == lines.count {
+                    SoundFX.shared.play(.boot)
+                } else if !lines[i - 1].isEmpty {
+                    SoundFX.shared.play(.bootLine)
+                }
             }
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
             onFinish()
         }
     }
@@ -284,6 +298,21 @@ struct CelebrationView: View {
                     .foregroundColor(theme.primary)
                     .neonGlow(theme.primary, radius: 14)
                     .scaleEffect(appear ? 1 : 0.4)
+                HStack(spacing: 14) {
+                    Text("SAÚDE")
+                        .font(.mono(12, .bold))
+                        .foregroundColor(theme.dim)
+                    Text("\(Int(report.scoreBefore))")
+                        .font(.mono(26, .black))
+                        .foregroundColor(theme.danger)
+                    Image(systemName: "arrow.right")
+                        .foregroundColor(theme.text)
+                    Text("\(Int(appear ? report.scoreAfter : report.scoreBefore))")
+                        .font(.mono(26, .black))
+                        .foregroundColor(theme.primary)
+                        .neonGlow(theme.primary)
+                        .animation(.easeOut(duration: 1.2), value: appear)
+                }
                 if report.movedToTrash > 0 {
                     Text("\(formatBytes(report.movedToTrash)) estão na Lixeira (modo seguro).\nEsvazie a Lixeira quando tiver certeza, para liberar de vez.")
                         .font(.mono(11))
@@ -303,8 +332,123 @@ struct CelebrationView: View {
             .neonPanel(theme, color: theme.secondary)
         }
         .onAppear {
-            NSSound(named: "Glass")?.play()
             withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { appear = true }
         }
+    }
+}
+
+
+// MARK: - Tela de limpeza em andamento
+
+struct CleaningOverlay: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var cleaner: CleanerStore
+
+    var body: some View {
+        let theme = app.theme
+        ZStack {
+            theme.background.opacity(0.92).ignoresSafeArea()
+            SynthwaveBackground(theme: theme).opacity(0.35).ignoresSafeArea()
+            VStack(spacing: 22) {
+                TurbineView(theme: theme, speed: 1, size: 150)
+                GlitchText(text: "TURBO LIMPEZA EM ANDAMENTO", font: .mono(22, .black), color: theme.text, theme: theme, intensity: 1.2)
+                Text(formatBytes(cleaner.freedSoFar))
+                    .font(.mono(54, .black))
+                    .foregroundColor(theme.primary)
+                    .neonGlow(theme.primary, radius: 12)
+                    .animation(.easeOut(duration: 0.2), value: cleaner.freedSoFar)
+                NeonProgressBar(theme: theme, value: cleaner.cleanProgress)
+                    .frame(width: 480)
+                Text(cleaner.currentItemName)
+                    .font(.mono(12))
+                    .foregroundColor(theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: 480)
+                HackerLog(lines: Array(cleaner.logLines.suffix(8)), theme: theme)
+                    .frame(width: 560, height: 150)
+            }
+        }
+    }
+}
+
+// MARK: - Tour de boas-vindas
+
+struct TourView: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var cleaner: CleanerStore
+    @State private var page = 0
+
+    private struct Page {
+        let symbol: String
+        let title: String
+        let text: String
+    }
+
+    private let pages: [Page] = [
+        Page(symbol: "bolt.fill", title: "BEM-VINDO AO TURBOCLEAN",
+             text: "Ele acha o lixo que deixa o Mac pesado, organiza suas pastas e mostra tudo antes de mexer em qualquer coisa."),
+        Page(symbol: "list.number", title: "LIMPAR É 1, 2, 3",
+             text: "1. ANALISAR: ele varre o disco.\n2. REVISAR: o lixo seguro já vem marcado; o resto você decide.\n3. LIMPAR: um clique, e ele mostra quanto liberou."),
+        Page(symbol: "lock.shield.fill", title: "SEGURANÇA EM PRIMEIRO LUGAR",
+             text: "Documentos, fotos, senhas e arquivos do sistema nunca são tocados. Coisas pessoais vão para a Lixeira. Organizações podem ser desfeitas no Histórico."),
+        Page(symbol: "lock.open.fill", title: "LIBERE A LIMPEZA COMPLETA",
+             text: "Para limpar a Lixeira e o WhatsApp, o macOS pede “Acesso Total ao Disco”. Clique no botão abaixo, ligue o TurboClean na lista e reabra o app."),
+    ]
+
+    var body: some View {
+        let theme = app.theme
+        let p = pages[page]
+        ZStack {
+            Color.black.opacity(0.75).ignoresSafeArea()
+            VStack(spacing: 18) {
+                Image(systemName: p.symbol)
+                    .font(.system(size: 46, weight: .bold))
+                    .foregroundColor(theme.primary)
+                    .neonGlow(theme.primary, radius: 10)
+                GlitchText(text: p.title, font: .mono(20, .black), color: theme.text, theme: theme, intensity: 0.6)
+                Text(p.text)
+                    .font(.mono(13))
+                    .foregroundColor(theme.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 460)
+                if page == pages.count - 1 && !cleaner.fullDiskAccess {
+                    Button("Abrir Acesso Total ao Disco") { cleaner.openFullDiskAccessSettings() }
+                        .buttonStyle(NeonButtonStyle(color: theme.danger, prominent: true))
+                }
+                HStack(spacing: 8) {
+                    ForEach(0..<pages.count, id: \.self) { i in
+                        Circle()
+                            .fill(i == page ? theme.primary : theme.dim.opacity(0.4))
+                            .frame(width: 8, height: 8)
+                    }
+                }
+                HStack {
+                    Button("Pular") { finish() }
+                        .buttonStyle(NeonButtonStyle(color: theme.dim))
+                    Spacer()
+                    Button(page == pages.count - 1 ? "Começar" : "Próximo") {
+                        if page == pages.count - 1 {
+                            finish()
+                        } else {
+                            SoundFX.shared.play(.whoosh)
+                            withAnimation { page += 1 }
+                        }
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
+                    .keyboardShortcut(.defaultAction)
+                }
+                .frame(width: 460)
+            }
+            .padding(36)
+            .neonPanel(theme, color: theme.primary)
+        }
+    }
+
+    private func finish() {
+        SoundFX.shared.play(.found)
+        withAnimation { app.showTour = false }
+        UserDefaults.standard.set(true, forKey: "tourDone")
     }
 }

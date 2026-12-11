@@ -92,6 +92,7 @@ final class AppState: ObservableObject {
     @Published var volumes: [VolumeInfo] = []
     @Published var selectedVolumeID: String = "/"
     @Published var showBoot = true
+    @Published var showTour = !UserDefaults.standard.bool(forKey: "tourDone")
 
     @Published var themeKind: ThemeKind {
         didSet { UserDefaults.standard.set(themeKind.rawValue, forKey: "theme") }

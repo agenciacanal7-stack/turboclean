@@ -7,8 +7,15 @@ struct CleanView: View {
     @EnvironmentObject var history: HistoryStore
     @State private var showConfirm = false
     @State private var expanded: Set<String> = []
+    @State private var showFDAHelp = false
 
-    private let columns = [GridItem(.adaptive(minimum: 320), spacing: 14)]
+    private let columns = [GridItem(.adaptive(minimum: 330), spacing: 14)]
+
+    private var step: Int {
+        if cleaner.isCleaning { return 2 }
+        if cleaner.isScanning || cleaner.results.isEmpty { return 0 }
+        return 1
+    }
 
     var body: some View {
         let theme = app.theme
@@ -16,7 +23,9 @@ struct CleanView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center) {
                     ScreenHeader(theme: theme, title: "Limpeza", subtitle: headline, symbol: "sparkles")
-                    TurbineView(theme: theme, speed: turbineSpeed, size: 64)
+                    StepsIndicator(theme: theme, current: step)
+                    TurbineView(theme: theme, speed: turbineSpeed, size: 58)
+                        .padding(.leading, 10)
                 }
                 HStack {
                     VolumePicker {
@@ -24,46 +33,42 @@ struct CleanView: View {
                     }
                     Spacer()
                     Button {
+                        SoundFX.shared.play(.whoosh)
                         cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                     } label: {
-                        Label("Analisar", systemImage: "arrow.clockwise")
+                        Label("Analisar de novo", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.primary))
                     .disabled(cleaner.isBusy)
                 }
+                if !cleaner.fullDiskAccess && (app.selectedVolume?.isRoot ?? true) {
+                    fdaBanner(theme)
+                }
             }
             .padding(.horizontal, 26)
             .padding(.top, 26)
-            .padding(.bottom, 14)
+            .padding(.bottom, 12)
 
-            if cleaner.isBusy || cleaner.results.isEmpty {
+            if cleaner.isScanning || cleaner.results.isEmpty {
                 HackerLog(lines: cleaner.logLines, theme: theme)
                     .padding(.horizontal, 26)
-                    .frame(maxHeight: cleaner.results.isEmpty ? .infinity : 150)
+                    .frame(maxHeight: cleaner.results.isEmpty ? .infinity : 130)
+                    .padding(.bottom, 8)
             }
 
             if !cleaner.results.isEmpty {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text("O QUE PODE SER REMOVIDO")
-                                .font(.mono(12, .bold))
-                                .foregroundColor(theme.dim)
-                            Spacer()
-                            Button(cleaner.allSelected ? "Desmarcar todos" : "Selecionar todos") {
-                                if cleaner.allSelected { cleaner.deselectAll() } else { cleaner.selectAll() }
-                            }
-                            .buttonStyle(NeonButtonStyle(color: theme.accent))
-                            .disabled(cleaner.isBusy || cleaner.totalSize == 0)
-                        }
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                            ForEach(cleaner.visibleResults) { result in
-                                CategoryCard(result: result, isExpanded: expanded.contains(result.id)) {
-                                    if expanded.contains(result.id) { expanded.remove(result.id) } else { expanded.insert(result.id) }
-                                }
-                            }
-                        }
-                        Label("Dica: feche os navegadores e outros apps antes de limpar. Itens de apps abertos ficam desmarcados por segurança.", systemImage: "lightbulb")
+                    VStack(alignment: .leading, spacing: 16) {
+                        summary(theme)
+                        section(theme, group: .safe,
+                                title: "LIMPEZA SEGURA",
+                                subtitle: "Lixo de verdade. Já vem marcado: o Mac recria o que precisar.",
+                                color: theme.primary)
+                        section(theme, group: .review,
+                                title: "REVISE ANTES",
+                                subtitle: "Coisas suas que provavelmente não servem mais. Vão para a Lixeira.",
+                                color: theme.accent)
+                        Label("Dica: feche o WhatsApp, os navegadores e outros apps antes de limpar. Itens de apps abertos ficam desmarcados.", systemImage: "lightbulb")
                             .font(.mono(10))
                             .foregroundColor(theme.dim)
                     }
@@ -79,6 +84,9 @@ struct CleanView: View {
                 cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
             }
         }
+        .onChange(of: cleaner.isCleaning) { cleaning in
+            if !cleaning { app.refreshVolumes() }
+        }
         .alert("Confirmar limpeza", isPresented: $showConfirm) {
             Button("Cancelar", role: .cancel) {}
             Button("Limpar agora", role: .destructive) {
@@ -86,6 +94,11 @@ struct CleanView: View {
             }
         } message: {
             Text(cleaner.confirmationMessage(safeMode: app.safeMode))
+        }
+        .sheet(isPresented: $showFDAHelp) {
+            FullDiskAccessHelp()
+                .environmentObject(app)
+                .environmentObject(cleaner)
         }
     }
 
@@ -99,11 +112,92 @@ struct CleanView: View {
     }
 
     private var headline: String {
-        if cleaner.isCleaning { return "Limpando… \(cleaner.progressText)" }
+        if cleaner.isCleaning { return "Limpando…" }
         if cleaner.isScanning { return cleaner.progressText }
         if cleaner.results.isEmpty { return "Escolha o disco e clique em Analisar" }
         if cleaner.totalSize == 0 { return "Nada para limpar. Seu Mac está turbinado ✨" }
-        return "Encontramos \(formatBytes(cleaner.totalSize)) que podem ser removidos"
+        return "Encontramos \(formatBytes(cleaner.totalSize)). Revise e clique em Limpar."
+    }
+
+    private func summary(_ theme: Theme) -> some View {
+        HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("ENCONTRADO")
+                    .font(.mono(10, .bold))
+                    .foregroundColor(theme.dim)
+                Text(formatBytes(cleaner.totalSize))
+                    .font(.mono(34, .black))
+                    .foregroundColor(theme.text)
+                    .neonGlow(theme.primary, radius: 6)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("MARCADO PARA LIMPAR: \(formatBytes(cleaner.selectedSize))")
+                        .font(.mono(11, .bold))
+                        .foregroundColor(theme.secondary)
+                    Spacer()
+                    Button(cleaner.allSelected ? "Desmarcar todos" : "Selecionar todos") {
+                        if cleaner.allSelected { cleaner.deselectAll() } else { cleaner.selectAll() }
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.accent))
+                    .disabled(cleaner.isBusy || cleaner.totalSize == 0)
+                }
+                NeonProgressBar(theme: theme, value: cleaner.totalSize > 0 ? Double(cleaner.selectedSize) / Double(cleaner.totalSize) : 0)
+            }
+        }
+        .padding(16)
+        .neonPanel(theme, color: theme.secondary)
+    }
+
+    @ViewBuilder
+    private func section(_ theme: Theme, group: CategoryGroup, title: String, subtitle: String, color: Color) -> some View {
+        let results = cleaner.resultsIn(group)
+        if !results.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(title)
+                        .font(.mono(13, .black))
+                        .foregroundColor(color)
+                        .neonGlow(color, radius: 4)
+                    Text(subtitle)
+                        .font(.mono(10))
+                        .foregroundColor(theme.dim)
+                    Spacer()
+                    Text(formatBytes(results.reduce(0) { $0 + $1.totalSize }))
+                        .font(.mono(12, .bold))
+                        .foregroundColor(theme.text)
+                }
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                    ForEach(results) { result in
+                        CategoryCard(result: result, isExpanded: expanded.contains(result.id)) {
+                            if expanded.contains(result.id) { expanded.remove(result.id) } else { expanded.insert(result.id) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func fdaBanner(_ theme: Theme) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.open.trianglebadge.exclamationmark")
+                .font(.system(size: 22))
+                .foregroundColor(theme.danger)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Libere a limpeza completa")
+                    .font(.mono(12, .bold))
+                    .foregroundColor(theme.text)
+                Text("Sem “Acesso Total ao Disco”, o macOS esconde a Lixeira, o WhatsApp e outros lugares que mais acumulam lixo.")
+                    .font(.mono(10))
+                    .foregroundColor(theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Como liberar") { showFDAHelp = true }
+                .buttonStyle(NeonButtonStyle(color: theme.danger, prominent: true))
+        }
+        .padding(12)
+        .neonPanel(theme, color: theme.danger)
     }
 
     private func footer(_ theme: Theme) -> some View {
@@ -119,10 +213,11 @@ struct CleanView: View {
             Spacer()
             HStack(spacing: 6) {
                 Image(systemName: app.safeMode ? "lock.shield.fill" : "exclamationmark.shield")
-                Text(app.safeMode ? "Modo seguro: vai para a Lixeira" : "Modo seguro desligado")
+                Text(app.safeMode ? "Modo seguro ligado" : "Modo seguro desligado")
                     .font(.mono(10))
             }
             .foregroundColor(app.safeMode ? theme.primary : theme.danger)
+            .help("Modo seguro: itens pessoais (WhatsApp, instaladores, apps) vão para a Lixeira. Caches e temporários são apagados direto, para liberar espaço de verdade.")
             Button {
                 showConfirm = true
             } label: {
@@ -137,6 +232,60 @@ struct CleanView: View {
         .padding(.vertical, 14)
         .background(theme.panel.opacity(0.8))
         .overlay(Rectangle().fill(theme.primary.opacity(0.4)).frame(height: 1), alignment: .top)
+    }
+}
+
+// MARK: - Ajuda do Acesso Total ao Disco
+
+struct FullDiskAccessHelp: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var cleaner: CleanerStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let theme = app.theme
+        VStack(alignment: .leading, spacing: 16) {
+            Text("LIBERAR A LIMPEZA COMPLETA")
+                .font(.mono(18, .black))
+                .foregroundColor(theme.primary)
+            Text("É uma permissão do próprio macOS. Você faz uma vez só.")
+                .font(.mono(11))
+                .foregroundColor(theme.dim)
+            VStack(alignment: .leading, spacing: 10) {
+                stepRow(theme, "1", "Clique em “Abrir Ajustes” aqui embaixo.")
+                stepRow(theme, "2", "Na lista “Acesso Total ao Disco”, ligue a chave do TurboClean. Se ele não aparecer, clique no + e escolha TurboClean na pasta Aplicativos.")
+                stepRow(theme, "3", "O Mac vai pedir para reabrir o TurboClean. Clique em “Encerrar e Reabrir”.")
+                stepRow(theme, "4", "Pronto! Clique em “Analisar de novo”: a Lixeira e o WhatsApp vão aparecer.")
+            }
+            HStack {
+                Button("Abrir Ajustes") {
+                    cleaner.openFullDiskAccessSettings()
+                }
+                .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
+                Spacer()
+                Button("Fechar") { dismiss() }
+                    .buttonStyle(NeonButtonStyle(color: theme.dim))
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(26)
+        .frame(width: 560)
+        .background(theme.background)
+        .preferredColorScheme(.dark)
+    }
+
+    private func stepRow(_ theme: Theme, _ n: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(n)
+                .font(.mono(12, .black))
+                .foregroundColor(theme.background)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(theme.primary))
+            Text(text)
+                .font(.mono(12))
+                .foregroundColor(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -176,6 +325,7 @@ struct HackerLog: View {
 struct CategoryCard: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cleaner: CleanerStore
+    @State private var hovering = false
     let result: CategoryResult
     let isExpanded: Bool
     let onToggleExpand: () -> Void
@@ -204,10 +354,12 @@ struct CategoryCard: View {
                         if result.definition.id == "trash" || result.definition.id == "voltrash" {
                             Pill("definitivo", color: theme.danger)
                         } else if DiskScanner.effectiveMode(for: result.definition, safeMode: app.safeMode) == .moveToTrash {
-                            Pill("vai p/ Lixeira", color: theme.primary)
+                            Pill("vai p/ Lixeira", color: theme.accent)
+                        } else {
+                            Pill("apaga e libera", color: theme.primary)
                         }
-                        if !result.definition.selectedByDefault {
-                            Pill("revise", color: theme.accent)
+                        if result.items.contains(where: { $0.inUse }) {
+                            Pill("app aberto", color: theme.danger)
                         }
                     }
                 }
@@ -297,6 +449,12 @@ struct CategoryCard: View {
             }
         }
         .padding(16)
-        .neonPanel(theme, color: state == .off ? theme.dim : theme.primary, glow: state != .off)
+        .neonPanel(theme, color: state == .off ? (hovering ? theme.accent : theme.dim) : theme.primary, glow: state != .off || hovering)
+        .scaleEffect(hovering ? 1.012 : 1)
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .onHover { inside in
+            hovering = inside
+            if inside { SoundFX.shared.play(.hover, minInterval: 0.06) }
+        }
     }
 }

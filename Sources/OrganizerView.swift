@@ -94,7 +94,10 @@ struct OrganizerView: View {
         }
         .alert("Organizar a pasta?", isPresented: $showConfirm) {
             Button("Cancelar", role: .cancel) {}
-            Button("Organizar") { organizer.apply(history: history, protected: app.protectedFolders) }
+            Button("Organizar") {
+                organizer.apply(history: history, protected: app.protectedFolders)
+                SoundFX.shared.play(.success)
+            }
         } message: {
             Text("\(organizer.activeMoves.count) arquivos serão movidos para \(Set(organizer.activeMoves.map { $0.destination }).count) pastas dentro de “\(organizer.folder?.lastPathComponent ?? "")”. Nada é apagado, e dá para desfazer no Histórico.")
         }
