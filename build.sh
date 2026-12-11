@@ -8,7 +8,7 @@ VERSION="${VERSION:-1.0}"
 BUILD="build"
 BUNDLE="$BUILD/$APP.app"
 
-echo "▶ Compilando $APP $VERSION…"
+echo "▶ Compilando ${APP} ${VERSION}…"
 rm -rf "$BUILD"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
