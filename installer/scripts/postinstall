@@ -1,0 +1,8 @@
+#!/bin/bash
+# Abre o TurboClean para o usuário logado assim que a instalação termina.
+CONSOLE_USER=$(stat -f%Su /dev/console)
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ]; then
+  USER_ID=$(id -u "$CONSOLE_USER")
+  launchctl asuser "$USER_ID" sudo -u "$CONSOLE_USER" open "/Applications/TurboClean.app" >/dev/null 2>&1 || true
+fi
+exit 0

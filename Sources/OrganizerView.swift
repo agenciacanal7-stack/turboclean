@@ -1,0 +1,357 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+struct OrganizerView: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var organizer: OrganizerStore
+    @EnvironmentObject var history: HistoryStore
+    @State private var isTargeted = false
+    @State private var showRules = false
+    @State private var showConfirm = false
+    @State private var expanded: Set<String> = []
+
+    var body: some View {
+        let theme = app.theme
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ScreenHeader(theme: theme, title: "Organizador", subtitle: "Arruma uma pasta bagunçada em subpastas. Nunca apaga nada.", symbol: "folder.badge.gearshape")
+
+                    dropZone(theme)
+
+                    // Modo
+                    HStack(spacing: 12) {
+                        ForEach(OrganizeMode.allCases) { mode in
+                            let selected = organizer.mode == mode
+                            Button {
+                                organizer.mode = mode
+                                organizer.buildPlan()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Image(systemName: mode.symbol)
+                                        .font(.system(size: 20, weight: .semibold))
+                                    Text(mode.title)
+                                        .font(.mono(13, .bold))
+                                    Text(mode.detail)
+                                        .font(.mono(9))
+                                        .foregroundColor(selected ? theme.background.opacity(0.8) : theme.dim)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .foregroundColor(selected ? theme.background : theme.text)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(selected ? theme.primary : theme.panel))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.primary.opacity(selected ? 1 : 0.4), lineWidth: 1))
+                                .shadow(color: selected ? theme.primary.opacity(0.7) : .clear, radius: 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if organizer.mode == .subject {
+                        HStack(spacing: 12) {
+                            Button {
+                                showRules = true
+                            } label: {
+                                Label("Editar regras (\(organizer.rules.count))", systemImage: "list.bullet.rectangle")
+                            }
+                            .buttonStyle(NeonButtonStyle(color: theme.accent))
+                            Toggle(isOn: Binding(
+                                get: { organizer.unmatchedToOthers },
+                                set: { organizer.unmatchedToOthers = $0; organizer.buildPlan() }
+                            )) {
+                                Text("Arquivos sem regra vão para “Outros”")
+                                    .font(.mono(11))
+                                    .foregroundColor(theme.text)
+                            }
+                            .toggleStyle(.switch)
+                            Spacer()
+                        }
+                    }
+
+                    if let error = organizer.errorMessage {
+                        banner(theme, text: error, symbol: "exclamationmark.triangle.fill", color: theme.danger)
+                    }
+                    if let msg = organizer.message {
+                        banner(theme, text: msg, symbol: "checkmark.seal.fill", color: theme.primary)
+                    }
+
+                    if organizer.folder != nil {
+                        preview(theme)
+                    }
+                }
+                .padding(26)
+            }
+            if organizer.folder != nil {
+                footer(theme)
+            }
+        }
+        .sheet(isPresented: $showRules) {
+            RulesEditor()
+                .environmentObject(app)
+                .environmentObject(organizer)
+        }
+        .alert("Organizar a pasta?", isPresented: $showConfirm) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Organizar") { organizer.apply(history: history, protected: app.protectedFolders) }
+        } message: {
+            Text("\(organizer.activeMoves.count) arquivos serão movidos para \(Set(organizer.activeMoves.map { $0.destination }).count) pastas dentro de “\(organizer.folder?.lastPathComponent ?? "")”. Nada é apagado, e dá para desfazer no Histórico.")
+        }
+    }
+
+    // MARK: - Área de soltar
+
+    private func dropZone(_ theme: Theme) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: organizer.folder == nil ? "tray.and.arrow.down.fill" : "folder.fill")
+                .font(.system(size: 34))
+                .foregroundColor(theme.primary)
+                .neonGlow(theme.primary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(organizer.folder?.lastPathComponent ?? "Arraste uma pasta para cá")
+                    .font(.mono(16, .bold))
+                    .foregroundColor(theme.text)
+                Text(organizer.folder.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "ou escolha uma pasta, como Downloads ou Mesa")
+                    .font(.mono(10))
+                    .foregroundColor(theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer()
+            Menu {
+                quickFolder("Downloads")
+                quickFolder("Desktop", label: "Mesa")
+                quickFolder("Documents", label: "Documentos")
+            } label: {
+                Text("Atalhos")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            Button {
+                let home = FileManager.default.homeDirectoryForCurrentUser
+                if let url = app.chooseFolder(message: "Escolha a pasta para organizar", startAt: home.appendingPathComponent("Downloads")) {
+                    organizer.setFolder(url, protected: app.protectedFolders)
+                }
+            } label: {
+                Label("Escolher pasta", systemImage: "folder")
+            }
+            .buttonStyle(NeonButtonStyle(color: theme.primary))
+        }
+        .padding(20)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(isTargeted ? theme.primary.opacity(0.15) : theme.panel.opacity(0.9))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(theme.primary.opacity(isTargeted ? 1 : 0.6), style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
+        )
+        .onDrop(of: [UTType.fileURL], isTargeted: $isTargeted) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url = url else { return }
+                DispatchQueue.main.async {
+                    organizer.setFolder(url, protected: app.protectedFolders)
+                }
+            }
+            return true
+        }
+    }
+
+    private func quickFolder(_ name: String, label: String? = nil) -> some View {
+        Button(label ?? name) {
+            let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(name, isDirectory: true)
+            organizer.setFolder(url, protected: app.protectedFolders)
+        }
+    }
+
+    // MARK: - Prévia
+
+    private func preview(_ theme: Theme) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("COMO VAI FICAR")
+                    .font(.mono(12, .bold))
+                    .foregroundColor(theme.dim)
+                Spacer()
+                Button {
+                    organizer.buildPlan()
+                } label: {
+                    Label("Ler de novo", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .foregroundColor(theme.primary)
+            }
+            if organizer.plan.isEmpty {
+                Text(organizer.mode == .subject
+                     ? "Nenhum arquivo combina com as regras. Edite as regras ou ligue “Outros”."
+                     : "Nenhum arquivo solto nesta pasta. Ela já está organizada!")
+                    .font(.mono(12))
+                    .foregroundColor(theme.text)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .neonPanel(theme, glow: false)
+            }
+            ForEach(organizer.groupedPlan, id: \.destination) { group in
+                let isOpen = expanded.contains(group.destination)
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        if isOpen { expanded.remove(group.destination) } else { expanded.insert(group.destination) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder.fill")
+                                .foregroundColor(theme.secondary)
+                            Text(group.destination.replacingOccurrences(of: "/", with: "  ›  "))
+                                .font(.mono(13, .bold))
+                                .foregroundColor(theme.text)
+                            Spacer()
+                            Text("\(group.moves.count) arquivos  •  \(formatBytes(group.moves.reduce(0) { $0 + $1.size }))")
+                                .font(.mono(11))
+                                .foregroundColor(theme.dim)
+                            Image(systemName: "chevron.right")
+                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                                .foregroundColor(theme.dim)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if isOpen {
+                        ForEach(group.moves) { move in
+                            HStack(spacing: 8) {
+                                NeonCheckBox(theme: theme, state: organizer.excluded.contains(move.id) ? .off : .on) {
+                                    if organizer.excluded.contains(move.id) { organizer.excluded.remove(move.id) } else { organizer.excluded.insert(move.id) }
+                                }
+                                Text(move.source.lastPathComponent)
+                                    .font(.mono(11))
+                                    .foregroundColor(theme.text)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Text(formatBytes(move.size))
+                                    .font(.mono(10))
+                                    .foregroundColor(theme.dim)
+                            }
+                            .padding(.leading, 26)
+                        }
+                    }
+                }
+                .padding(12)
+                .neonPanel(theme, color: theme.secondary, glow: false)
+            }
+        }
+    }
+
+    private func footer(_ theme: Theme) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("VAI MOVER")
+                    .font(.mono(10, .bold))
+                    .foregroundColor(theme.dim)
+                Text("\(organizer.activeMoves.count) arquivos")
+                    .font(.mono(17, .black))
+                    .foregroundColor(theme.text)
+            }
+            Spacer()
+            Button {
+                showConfirm = true
+            } label: {
+                Label("Organizar agora", systemImage: "wand.and.stars")
+                    .frame(minWidth: 170)
+            }
+            .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true, big: true))
+            .disabled(organizer.activeMoves.isEmpty || organizer.isWorking)
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 14)
+        .background(theme.panel.opacity(0.8))
+        .overlay(Rectangle().fill(theme.primary.opacity(0.4)).frame(height: 1), alignment: .top)
+    }
+
+    private func banner(_ theme: Theme, text: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundColor(color)
+            Text(text)
+                .font(.mono(11))
+                .foregroundColor(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }
+        .padding(12)
+        .neonPanel(theme, color: color)
+    }
+}
+
+// MARK: - Editor de regras por assunto
+
+struct RulesEditor: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var organizer: OrganizerStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let theme = app.theme
+        VStack(alignment: .leading, spacing: 14) {
+            Text("REGRAS POR ASSUNTO")
+                .font(.mono(18, .black))
+                .foregroundColor(theme.primary)
+            Text("Se o nome do arquivo tiver uma das palavras, ele vai para a pasta. A primeira regra que combinar vence. Ex.: palavras “boleto, fatura”, pasta “Financeiro”, só para “pdf”.")
+                .font(.mono(10))
+                .foregroundColor(theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("PALAVRAS").frame(maxWidth: .infinity, alignment: .leading)
+                Text("PASTA").frame(width: 170, alignment: .leading)
+                Text("SÓ EXTENSÕES").frame(width: 110, alignment: .leading)
+                Text("ANO/MÊS").frame(width: 70)
+                Spacer().frame(width: 26)
+            }
+            .font(.mono(9, .bold))
+            .foregroundColor(theme.dim)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach($organizer.rules) { $rule in
+                        HStack {
+                            TextField("palavras, separadas, por vírgula", text: $rule.keywords)
+                            TextField("Pasta", text: $rule.folder).frame(width: 170)
+                            TextField("pdf, jpg", text: $rule.extensions).frame(width: 110)
+                            Toggle("", isOn: $rule.byDate).labelsHidden().frame(width: 70)
+                            Button {
+                                organizer.rules.removeAll { $0.id == rule.id }
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundColor(theme.danger)
+                            .frame(width: 26)
+                        }
+                        .textFieldStyle(.roundedBorder)
+                        .font(.mono(11))
+                    }
+                }
+            }
+            .frame(minHeight: 280)
+            HStack {
+                Button {
+                    organizer.rules.append(SubjectRule(keywords: "", folder: "Nova pasta", byDate: false))
+                } label: {
+                    Label("Nova regra", systemImage: "plus")
+                }
+                .buttonStyle(NeonButtonStyle(color: theme.primary))
+                Button("Restaurar padrão") { organizer.resetRules() }
+                    .buttonStyle(NeonButtonStyle(color: theme.dim))
+                Spacer()
+                Button("Pronto") {
+                    organizer.buildPlan()
+                    dismiss()
+                }
+                .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 760, height: 520)
+        .background(theme.background)
+        .preferredColorScheme(.dark)
+    }
+}

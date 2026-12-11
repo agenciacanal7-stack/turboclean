@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>TurboClean</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="13.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.turboclean.app"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.turboclean.app" visible="false">
+        <pkg-ref id="com.turboclean.app"/>
+    </choice>
+    <pkg-ref id="com.turboclean.app" version="1.0" onConclusion="none">TurboClean-component.pkg</pkg-ref>
+</installer-gui-script>

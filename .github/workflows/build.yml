@@ -1,0 +1,44 @@
+name: Build TurboClean
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versões
+        run: |
+          sw_vers
+          xcrun swiftc --version
+
+      - name: Compilar e gerar instalador
+        run: bash build.sh
+
+      - name: Testar instalação do .pkg
+        run: |
+          sudo installer -pkg build/TurboClean.pkg -target /
+          ls -la /Applications/TurboClean.app/Contents/MacOS/
+          codesign -dv /Applications/TurboClean.app 2>&1 | head -5
+
+      - name: Captura de tela (opcional)
+        continue-on-error: true
+        run: |
+          pkill -x TurboClean || true
+          defaults write com.turboclean.app bootEnabled -bool false
+          open /Applications/TurboClean.app
+          sleep 8
+          screencapture -x build/screenshot-inicio.png || true
+          pkill -x TurboClean || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TurboClean
+          path: |
+            build/TurboClean.pkg
+            build/TurboClean.dmg
+            build/*.png

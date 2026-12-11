@@ -1,0 +1,486 @@
+import SwiftUI
+
+// MARK: - Temas
+
+enum ThemeKind: String, CaseIterable, Identifiable {
+    case neon, terminal, amber
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .neon: return "Neon Synthwave"
+        case .terminal: return "Terminal Verde"
+        case .amber: return "Monitor Âmbar"
+        }
+    }
+}
+
+struct Theme {
+    let primary: Color
+    let secondary: Color
+    let accent: Color
+    let background: Color
+    let panel: Color
+    let text: Color
+    let dim: Color
+    let danger: Color
+
+    static func make(_ kind: ThemeKind) -> Theme {
+        switch kind {
+        case .neon:
+            return Theme(
+                primary: Color(red: 0.0, green: 0.95, blue: 1.0),
+                secondary: Color(red: 1.0, green: 0.22, blue: 0.78),
+                accent: Color(red: 0.62, green: 0.35, blue: 1.0),
+                background: Color(red: 0.035, green: 0.02, blue: 0.08),
+                panel: Color(red: 0.08, green: 0.05, blue: 0.15),
+                text: Color(red: 0.92, green: 0.95, blue: 1.0),
+                dim: Color(red: 0.55, green: 0.55, blue: 0.72),
+                danger: Color(red: 1.0, green: 0.55, blue: 0.1)
+            )
+        case .terminal:
+            return Theme(
+                primary: Color(red: 0.2, green: 1.0, blue: 0.4),
+                secondary: Color(red: 0.1, green: 0.75, blue: 0.3),
+                accent: Color(red: 0.65, green: 1.0, blue: 0.65),
+                background: Color(red: 0.0, green: 0.02, blue: 0.0),
+                panel: Color(red: 0.02, green: 0.08, blue: 0.03),
+                text: Color(red: 0.75, green: 1.0, blue: 0.78),
+                dim: Color(red: 0.3, green: 0.6, blue: 0.35),
+                danger: Color(red: 1.0, green: 0.85, blue: 0.2)
+            )
+        case .amber:
+            return Theme(
+                primary: Color(red: 1.0, green: 0.72, blue: 0.1),
+                secondary: Color(red: 1.0, green: 0.45, blue: 0.05),
+                accent: Color(red: 1.0, green: 0.86, blue: 0.45),
+                background: Color(red: 0.05, green: 0.025, blue: 0.0),
+                panel: Color(red: 0.11, green: 0.06, blue: 0.01),
+                text: Color(red: 1.0, green: 0.9, blue: 0.7),
+                dim: Color(red: 0.65, green: 0.48, blue: 0.25),
+                danger: Color(red: 1.0, green: 0.3, blue: 0.2)
+            )
+        }
+    }
+}
+
+// MARK: - Tipografia
+
+extension Font {
+    static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
+    }
+}
+
+// MARK: - Painel com brilho
+
+struct NeonPanel: ViewModifier {
+    let theme: Theme
+    var color: Color? = nil
+    var glow: Bool = true
+
+    func body(content: Content) -> some View {
+        let c = color ?? theme.primary
+        return content
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(theme.panel.opacity(0.92))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(c.opacity(0.55), lineWidth: 1)
+            )
+            .shadow(color: glow ? c.opacity(0.35) : .clear, radius: 8)
+    }
+}
+
+extension View {
+    func neonPanel(_ theme: Theme, color: Color? = nil, glow: Bool = true) -> some View {
+        modifier(NeonPanel(theme: theme, color: color, glow: glow))
+    }
+
+    func neonGlow(_ color: Color, radius: CGFloat = 6) -> some View {
+        shadow(color: color.opacity(0.8), radius: radius)
+    }
+}
+
+// MARK: - Botões
+
+struct NeonButtonStyle: ButtonStyle {
+    let color: Color
+    var prominent: Bool = false
+    var big: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.mono(big ? 18 : 13, .bold))
+            .textCase(.uppercase)
+            .padding(.horizontal, big ? 26 : 14)
+            .padding(.vertical, big ? 14 : 8)
+            .foregroundColor(prominent ? Color.black : color)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(prominent ? color : color.opacity(configuration.isPressed ? 0.25 : 0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(color, lineWidth: 1.5)
+            )
+            .shadow(color: color.opacity(isEnabled ? (prominent ? 0.9 : 0.5) : 0), radius: prominent ? 12 : 6)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(isEnabled ? 1 : 0.35)
+    }
+}
+
+// MARK: - Linhas de varredura (monitor antigo)
+
+struct ScanlinesOverlay: View {
+    var body: some View {
+        Canvas { context, size in
+            var y: CGFloat = 0
+            while y < size.height {
+                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(.black.opacity(0.22)))
+                y += 3
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Grade synthwave com sol neon
+
+struct SynthwaveBackground: View {
+    let theme: Theme
+
+    var body: some View {
+        Canvas { context, size in
+            let horizon = size.height * 0.52
+            // Sol
+            let sunRadius = min(size.width, size.height) * 0.22
+            let sunCenter = CGPoint(x: size.width * 0.78, y: horizon)
+            let sunRect = CGRect(x: sunCenter.x - sunRadius, y: sunCenter.y - sunRadius, width: sunRadius * 2, height: sunRadius * 2)
+            var sunContext = context
+            sunContext.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: horizon)))
+            sunContext.fill(
+                Path(ellipseIn: sunRect),
+                with: .linearGradient(
+                    Gradient(colors: [theme.accent.opacity(0.55), theme.secondary.opacity(0.35)]),
+                    startPoint: CGPoint(x: sunCenter.x, y: sunRect.minY),
+                    endPoint: CGPoint(x: sunCenter.x, y: horizon)
+                )
+            )
+            // Faixas do sol
+            var stripeY = sunCenter.y - sunRadius * 0.35
+            var stripeH: CGFloat = 2
+            while stripeY < horizon {
+                sunContext.fill(Path(CGRect(x: sunRect.minX, y: stripeY, width: sunRect.width, height: stripeH)), with: .color(theme.background))
+                stripeY += 9
+                stripeH += 1
+            }
+            // Grade em perspectiva
+            let lineColor = GraphicsContext.Shading.color(theme.secondary.opacity(0.28))
+            var hy: CGFloat = 0
+            var step: CGFloat = 4
+            while horizon + hy < size.height {
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: horizon + hy))
+                p.addLine(to: CGPoint(x: size.width, y: horizon + hy))
+                context.stroke(p, with: lineColor, lineWidth: 1)
+                hy += step
+                step *= 1.28
+            }
+            let vanishing = CGPoint(x: size.width / 2, y: horizon)
+            for i in -14...14 {
+                var p = Path()
+                p.move(to: vanishing)
+                p.addLine(to: CGPoint(x: size.width / 2 + CGFloat(i) * size.width / 9, y: size.height))
+                context.stroke(p, with: lineColor, lineWidth: 1)
+            }
+            var hp = Path()
+            hp.move(to: CGPoint(x: 0, y: horizon))
+            hp.addLine(to: CGPoint(x: size.width, y: horizon))
+            context.stroke(hp, with: .color(theme.primary.opacity(0.6)), lineWidth: 1.5)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Turbina girando
+
+struct TurbineView: View {
+    let theme: Theme
+    /// 0 = parada, 1 = velocidade máxima
+    var speed: Double
+    var size: CGFloat = 80
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let degrees = speed <= 0 ? 0 : (t * (120 + 900 * speed)).truncatingRemainder(dividingBy: 360)
+            ZStack {
+                Circle()
+                    .stroke(theme.primary.opacity(0.6), lineWidth: 2)
+                Circle()
+                    .stroke(theme.secondary.opacity(0.4), lineWidth: 1)
+                    .padding(size * 0.08)
+                Image(systemName: "fanblades.fill")
+                    .font(.system(size: size * 0.55))
+                    .foregroundColor(theme.primary)
+                    .rotationEffect(.degrees(degrees))
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: size * 0.18, weight: .black))
+                    .foregroundColor(theme.secondary)
+            }
+            .frame(width: size, height: size)
+            .neonGlow(theme.primary, radius: 10)
+        }
+    }
+}
+
+// MARK: - Velocímetro (nota de saúde)
+
+struct SpeedometerGauge: View {
+    let theme: Theme
+    /// 0...100
+    let value: Double
+    let label: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height * 1.25)
+            let radius = size / 2 - 12
+            let center = CGPoint(x: geo.size.width / 2, y: radius + 14)
+            let startAngle = 150.0
+            let sweep = 240.0
+            ZStack {
+                // Arco de fundo
+                Path { p in
+                    p.addArc(center: center, radius: radius, startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep), clockwise: false)
+                }
+                .stroke(theme.dim.opacity(0.3), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                // Arco colorido
+                Path { p in
+                    p.addArc(center: center, radius: radius, startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep * max(0.001, value / 100)), clockwise: false)
+                }
+                .stroke(
+                    AngularGradient(colors: [theme.danger, theme.secondary, theme.primary], center: .center, startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep)),
+                    style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                )
+                .neonGlow(theme.primary, radius: 8)
+                // Marcas
+                ForEach(0..<11) { i in
+                    let angle = Angle.degrees(startAngle + sweep * Double(i) / 10).radians
+                    Path { p in
+                        p.move(to: CGPoint(x: center.x + cos(angle) * (radius - 18), y: center.y + sin(angle) * (radius - 18)))
+                        p.addLine(to: CGPoint(x: center.x + cos(angle) * (radius - 28), y: center.y + sin(angle) * (radius - 28)))
+                    }
+                    .stroke(theme.text.opacity(0.6), lineWidth: i % 5 == 0 ? 3 : 1.5)
+                }
+                // Ponteiro
+                let needleAngle = Angle.degrees(startAngle + sweep * value / 100).radians
+                Path { p in
+                    p.move(to: center)
+                    p.addLine(to: CGPoint(x: center.x + cos(needleAngle) * (radius - 22), y: center.y + sin(needleAngle) * (radius - 22)))
+                }
+                .stroke(theme.secondary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .neonGlow(theme.secondary)
+                Circle()
+                    .fill(theme.secondary)
+                    .frame(width: 14, height: 14)
+                    .position(center)
+                VStack(spacing: 2) {
+                    Text("\(Int(value.rounded()))")
+                        .font(.mono(40, .black))
+                        .foregroundColor(theme.text)
+                        .neonGlow(theme.primary)
+                    Text(label)
+                        .font(.mono(11, .bold))
+                        .foregroundColor(theme.dim)
+                }
+                .position(x: center.x, y: center.y + radius * 0.55)
+            }
+        }
+    }
+}
+
+// MARK: - Anel do disco
+
+struct RingSegment: Identifiable {
+    let id = UUID()
+    let label: String
+    let value: Double
+    let color: Color
+}
+
+struct RingChart: View {
+    let segments: [RingSegment]
+    var lineWidth: CGFloat = 22
+
+    var body: some View {
+        let total = max(1, segments.reduce(0) { $0 + $1.value })
+        ZStack {
+            ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                let start = segments.prefix(index).reduce(0) { $0 + $1.value } / total
+                let end = start + segment.value / total
+                Circle()
+                    .trim(from: CGFloat(start), to: CGFloat(max(start, end - 0.004)))
+                    .stroke(segment.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt))
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: segment.color.opacity(0.7), radius: 6)
+            }
+        }
+        .padding(lineWidth / 2)
+    }
+}
+
+// MARK: - Confete
+
+struct ConfettiView: View {
+    let colors: [Color]
+    @State private var start = Date()
+
+    private struct Particle {
+        let x: Double
+        let speed: Double
+        let drift: Double
+        let size: Double
+        let spin: Double
+        let colorIndex: Int
+        let delay: Double
+    }
+
+    @State private var particles: [Particle] = (0..<160).map { _ in
+        Particle(
+            x: Double.random(in: 0...1),
+            speed: Double.random(in: 120...320),
+            drift: Double.random(in: -60...60),
+            size: Double.random(in: 5...11),
+            spin: Double.random(in: 1...6),
+            colorIndex: Int.random(in: 0...10),
+            delay: Double.random(in: 0...1.2)
+        )
+    }
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            Canvas { context, size in
+                let t = timeline.date.timeIntervalSince(start)
+                for p in particles {
+                    let lt = t - p.delay
+                    guard lt > 0 else { continue }
+                    let y = -20 + lt * p.speed
+                    guard y < size.height + 20 else { continue }
+                    let x = p.x * size.width + sin(lt * p.spin) * p.drift
+                    let rect = CGRect(x: x, y: y, width: p.size, height: p.size * 0.5)
+                    var ctx = context
+                    ctx.translateBy(x: rect.midX, y: rect.midY)
+                    ctx.rotate(by: .radians(lt * p.spin))
+                    ctx.translateBy(x: -rect.midX, y: -rect.midY)
+                    ctx.fill(Path(rect), with: .color(colors[p.colorIndex % max(1, colors.count)]))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Etiqueta
+
+struct Pill: View {
+    let text: String
+    let color: Color
+
+    init(_ text: String, color: Color) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.mono(9, .bold))
+            .textCase(.uppercase)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(color.opacity(0.15)))
+            .overlay(Capsule().stroke(color.opacity(0.7), lineWidth: 1))
+            .foregroundColor(color)
+    }
+}
+
+// MARK: - Caixa de seleção
+
+enum CheckState {
+    case on, off, mixed
+}
+
+struct NeonCheckBox: View {
+    let theme: Theme
+    let state: CheckState
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(state == .off ? theme.dim : theme.primary, lineWidth: 1.5)
+                    .frame(width: 18, height: 18)
+                if state != .off {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(theme.primary)
+                        .frame(width: state == .on ? 11 : 10, height: state == .on ? 11 : 3)
+                        .neonGlow(theme.primary, radius: 4)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Formatação
+
+func formatBytes(_ bytes: Int64) -> String {
+    let formatter = ByteCountFormatter()
+    formatter.countStyle = .file
+    formatter.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
+    return formatter.string(fromByteCount: bytes)
+}
+
+func formatDate(_ date: Date) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "pt_BR")
+    f.dateStyle = .medium
+    f.timeStyle = .short
+    return f.string(from: date)
+}
+
+// MARK: - Cabeçalho de tela
+
+struct ScreenHeader: View {
+    let theme: Theme
+    let title: String
+    let subtitle: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .bold))
+                .foregroundColor(theme.primary)
+                .neonGlow(theme.primary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.mono(22, .black))
+                    .foregroundColor(theme.text)
+                    .textCase(.uppercase)
+                Text(subtitle)
+                    .font(.mono(12))
+                    .foregroundColor(theme.dim)
+            }
+            Spacer()
+        }
+    }
+}

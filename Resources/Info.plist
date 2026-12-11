@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>pt-BR</string>
+	<key>CFBundleDisplayName</key>
+	<string>TurboClean</string>
+	<key>CFBundleName</key>
+	<string>TurboClean</string>
+	<key>CFBundleExecutable</key>
+	<string>TurboClean</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.turboclean.app</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>O TurboClean procura instaladores antigos (.dmg e .pkg) na pasta Downloads para você decidir se quer removê-los.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>TurboClean 1.0</string>
+</dict>
+</plist>
