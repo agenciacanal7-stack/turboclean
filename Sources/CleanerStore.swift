@@ -80,7 +80,7 @@ final class CleanerStore: ObservableObject {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         let definitions = CategoryCatalog.all(for: volume)
         let volumeID = volume?.id
-        log("> TURBOCLEAN SCAN v1.0")
+        log("> TURBOCLEAN SCAN v1.1")
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
