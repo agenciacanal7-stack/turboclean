@@ -19,5 +19,5 @@
     <choice id="com.turboclean.app" visible="false">
         <pkg-ref id="com.turboclean.app"/>
     </choice>
-    <pkg-ref id="com.turboclean.app" version="3.0" onConclusion="none">TurboClean-component.pkg</pkg-ref>
+    <pkg-ref id="com.turboclean.app" version="4.0" onConclusion="none">TurboClean-component.pkg</pkg-ref>
 </installer-gui-script>

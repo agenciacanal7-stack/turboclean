@@ -63,6 +63,14 @@ enum VoiceEffect: String, CaseIterable, Identifiable {
     }
 }
 
+/// De onde vem a voz.
+enum VoiceSource: String, CaseIterable, Identifiable {
+    case offline, gemini
+    var id: String { rawValue }
+    var label: String { self == .offline ? "No Mac (offline)" : "Gemini (nuvem)" }
+    var symbol: String { self == .offline ? "desktopcomputer" : "cloud.fill" }
+}
+
 @MainActor
 final class MascotVoice: ObservableObject {
     static let shared = MascotVoice()
@@ -92,6 +100,45 @@ final class MascotVoice: ObservableObject {
     var effect: VoiceEffect {
         get { VoiceEffect(rawValue: UserDefaults.standard.string(forKey: "voiceEffect") ?? "") ?? .jarvis }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "voiceEffect"); objectWillChange.send() }
+    }
+
+    var source: VoiceSource {
+        get { VoiceSource(rawValue: UserDefaults.standard.string(forKey: "voiceSource") ?? "") ?? .offline }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "voiceSource"); objectWillChange.send() }
+    }
+
+    var geminiVoice: String {
+        get { UserDefaults.standard.string(forKey: "geminiVoice") ?? "Kore" }
+        set { UserDefaults.standard.set(newValue, forKey: "geminiVoice"); objectWillChange.send() }
+    }
+
+    var geminiStyle: GeminiStyle {
+        get { GeminiStyle(rawValue: UserDefaults.standard.string(forKey: "geminiStyle") ?? "") ?? .calm }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "geminiStyle"); objectWillChange.send() }
+    }
+
+    var customStyle: String {
+        get { UserDefaults.standard.string(forKey: "geminiCustomStyle") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "geminiCustomStyle"); objectWillChange.send() }
+    }
+
+    /// Ajustes finos (valem para todas as vozes).
+    var speed: Double {
+        get { UserDefaults.standard.object(forKey: "voiceSpeed") as? Double ?? 1.0 }
+        set { UserDefaults.standard.set(newValue, forKey: "voiceSpeed"); objectWillChange.send() }
+    }
+    var pitchCents: Double {
+        get { UserDefaults.standard.object(forKey: "voicePitch") as? Double ?? 0 }
+        set { UserDefaults.standard.set(newValue, forKey: "voicePitch"); objectWillChange.send() }
+    }
+    var volume: Double {
+        get { UserDefaults.standard.object(forKey: "voiceVolume") as? Double ?? 0.9 }
+        set { UserDefaults.standard.set(newValue, forKey: "voiceVolume"); objectWillChange.send() }
+    }
+
+    var geminiStylePrompt: String {
+        let base = geminiStyle == .custom ? customStyle : geminiStyle.prompt
+        return base.isEmpty ? "português do Brasil" : base + ", em português do Brasil"
     }
 
     private var helperURL: URL? { Bundle.main.url(forAuxiliaryExecutable: "turbovoice") }
@@ -145,7 +192,9 @@ final class MascotVoice: ObservableObject {
         generation += 1
         let gen = generation
         stopAll()
-        if choice.isNeural, isAvailable(choice) {
+        if v == nil, source == .gemini, GeminiAI.shared.hasKey {
+            speakGemini(text, effect: fx, gen: gen, fallback: choice)
+        } else if choice.isNeural, isAvailable(choice) {
             speakNeural(text, choice: choice, effect: fx, gen: gen)
         } else {
             speakSystem(text, effect: fx, gen: gen)
@@ -156,6 +205,47 @@ final class MascotVoice: ObservableObject {
         synth.stopSpeaking(at: .immediate)
         player.stop()
         pending = []
+    }
+
+    /// Fala com uma voz do Gemini (sem mudar a voz escolhida). Usado para ouvir as vozes nos Ajustes.
+    func sampleGemini(_ name: String) {
+        generation += 1
+        let gen = generation
+        stopAll()
+        speakGemini("Oi, Micael! Eu sou a voz \(name). Bora deixar esse Mac voando?", effect: .natural, gen: gen, fallback: voice, voiceName: name)
+    }
+
+    // MARK: Gemini (nuvem, com a chave do Micael)
+
+    private func speakGemini(_ text: String, effect fx: VoiceEffect, gen: Int, fallback: VoiceChoice, voiceName: String? = nil) {
+        let name = voiceName ?? geminiVoice
+        let style = geminiStylePrompt
+        let key = SHA256.hash(data: Data("gemini|\(name)|\(style)|v1|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let out = cacheDir.appendingPathComponent("\(key).wav")
+        if FileManager.default.fileExists(atPath: out.path) {
+            playFile(out, effect: fx, gen: gen)
+            return
+        }
+        isGenerating = true
+        Task {
+            do {
+                let wav = try await GeminiAI.shared.speech(text, voice: name, style: style)
+                try wav.write(to: out, options: .atomic)
+                isGenerating = false
+                guard gen == generation else { return }
+                lastError = nil
+                playFile(out, effect: fx, gen: gen)
+            } catch {
+                isGenerating = false
+                guard gen == generation else { return }
+                lastError = "Voz do Gemini: \(error.localizedDescription) Usei a voz do Mac."
+                if fallback.isNeural, isAvailable(fallback) {
+                    speakNeural(text, choice: fallback, effect: fx, gen: gen)
+                } else {
+                    speakSystem(text, effect: fx, gen: gen)
+                }
+            }
+        }
     }
 
     // MARK: Neural (sherpa-onnx + Piper, roda no próprio Mac, sem internet)
@@ -309,6 +399,10 @@ final class MascotVoice: ObservableObject {
             room.loadFactoryPreset(.smallRoom)
             room.wetDryMix = 6
         }
+        // Ajustes do Micael por cima do efeito.
+        pitch.pitch = Float(max(-1200, min(1200, Double(pitch.pitch) + pitchCents)))
+        pitch.rate = Float(max(0.5, min(2.0, Double(pitch.rate) * speed)))
+        player.volume = Float(max(0, min(1, volume)))
         if !engine.isRunning {
             engine.prepare()
             do { try engine.start() } catch { lastError = "Não consegui tocar o áudio."; return }
@@ -326,6 +420,12 @@ struct VoicePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            VoiceSourcePicker(theme: theme)
+            if voice.source == .gemini {
+                GeminiVoicePanel(theme: theme)
+            }
+            Text(voice.source == .gemini ? "VOZ RESERVA (sem internet)" : "VOZES DO MAC")
+                .font(.mono(10, .bold)).foregroundColor(theme.dim)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
                 ForEach(VoiceChoice.allCases) { v in
                     let selected = voice.voice == v
@@ -388,9 +488,166 @@ struct VoicePicker: View {
                 }
                 HelpButton(theme: theme, text: "As vozes com o selo IA são vozes neurais que rodam no próprio Mac, sem internet. Clique numa voz para ouvir. O efeito muda o jeito: Natural (voz pura), Jarvis (calma, com eco de sala de comando) e Robozinho (brilho metálico leve). A primeira fala de cada frase leva um segundinho, depois fica guardada.")
             }
+            VoiceTuning(theme: theme)
             if let err = voice.lastError {
                 Text(err).font(.mono(10)).foregroundColor(theme.danger)
             }
+        }
+    }
+}
+
+// MARK: - Fonte da voz, vozes do Gemini e ajustes
+
+struct VoiceSourcePicker: View {
+    let theme: Theme
+    @ObservedObject private var voice = MascotVoice.shared
+    @ObservedObject private var ai = GeminiAI.shared
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(VoiceSource.allCases) { src in
+                let on = voice.source == src
+                Button {
+                    SoundFX.shared.play(.toggle)
+                    voice.source = src
+                    if src == .gemini && ai.hasKey { voice.sample() }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: src.symbol).font(.system(size: 22, weight: .bold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(src.label).font(.mono(13, .black))
+                            Text(src == .offline ? "Funciona sem internet" : (ai.hasKey ? "Vozes mais naturais do Google" : "Precisa da chave do Gemini"))
+                                .font(.mono(9))
+                                .opacity(0.8)
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundColor(on ? theme.background : theme.text)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(on ? theme.primary : theme.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.primary.opacity(0.6), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct GeminiVoicePanel: View {
+    let theme: Theme
+    @ObservedObject private var voice = MascotVoice.shared
+    @ObservedObject private var ai = GeminiAI.shared
+    @State private var showFemale = true
+    @State private var custom = MascotVoice.shared.customStyle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !ai.hasKey {
+                Label("Cole a chave do Gemini na seção INTELIGÊNCIA ARTIFICIAL (logo acima) para usar estas vozes.", systemImage: "key.fill")
+                    .font(.mono(11, .bold)).foregroundColor(theme.danger)
+            }
+            HStack(spacing: 10) {
+                Text("VOZES DO GEMINI").font(.mono(10, .bold)).foregroundColor(theme.dim)
+                Picker("", selection: $showFemale) {
+                    Text("Femininas").tag(true)
+                    Text("Masculinas").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+                if voice.isGenerating { ProgressView().controlSize(.small) }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
+                ForEach(GeminiVoice.all.filter { $0.female == showFemale }) { g in
+                    let on = voice.geminiVoice == g.id
+                    Button {
+                        SoundFX.shared.play(.toggle)
+                        voice.geminiVoice = g.id
+                        if ai.hasKey { voice.sampleGemini(g.id) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: on ? "waveform.circle.fill" : "play.circle")
+                                .font(.system(size: 20, weight: .bold))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(g.id).font(.mono(11, .black)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(g.feel).font(.mono(9)).opacity(0.75)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(8)
+                        .foregroundColor(on ? theme.background : theme.text)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? theme.secondary : theme.panel))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.secondary.opacity(0.5), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!ai.hasKey)
+                    .help("Ouvir e usar a voz \(g.id)")
+                }
+            }
+            Text("JEITO DE FALAR").font(.mono(10, .bold)).foregroundColor(theme.dim)
+            HStack(spacing: 8) {
+                ForEach(GeminiStyle.allCases) { st in
+                    let on = voice.geminiStyle == st
+                    Button {
+                        SoundFX.shared.play(.toggle)
+                        voice.geminiStyle = st
+                        if st != .custom && ai.hasKey { voice.sample() }
+                    } label: {
+                        Label(st.label, systemImage: st.symbol)
+                            .font(.mono(11, .bold))
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .foregroundColor(on ? theme.background : theme.text)
+                            .background(Capsule().fill(on ? theme.accent : theme.panel))
+                            .overlay(Capsule().stroke(theme.accent.opacity(0.6), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if voice.geminiStyle == .custom {
+                HStack {
+                    TextField("Ex.: empolgado como narrador de futebol", text: $custom)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.mono(12))
+                        .onSubmit { voice.customStyle = custom; voice.sample() }
+                    Button("Ouvir") { voice.customStyle = custom; voice.sample() }
+                        .buttonStyle(NeonButtonStyle(color: theme.accent))
+                }
+            }
+        }
+        .padding(14)
+        .neonPanel(theme, color: theme.secondary, glow: false)
+    }
+}
+
+struct VoiceTuning: View {
+    let theme: Theme
+    @ObservedObject private var voice = MascotVoice.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("AJUSTES DA VOZ").font(.mono(10, .bold)).foregroundColor(theme.dim)
+            slider("tortoise.fill", "hare.fill", "Velocidade", value: Binding(get: { voice.speed }, set: { voice.speed = $0 }), range: 0.7...1.4, display: String(format: "%.0f%%", voice.speed * 100))
+            slider("arrow.down", "arrow.up", "Tom", value: Binding(get: { voice.pitchCents }, set: { voice.pitchCents = $0 }), range: -600...600, display: voice.pitchCents == 0 ? "normal" : String(format: "%+.0f", voice.pitchCents / 100))
+            slider("speaker.fill", "speaker.wave.3.fill", "Volume", value: Binding(get: { voice.volume }, set: { voice.volume = $0 }), range: 0.1...1, display: String(format: "%.0f%%", voice.volume * 100))
+            HStack(spacing: 10) {
+                Button { voice.sample() } label: { Label("Testar a voz", systemImage: "play.fill") }
+                    .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: true))
+                Button("Voltar ao padrão") {
+                    voice.speed = 1
+                    voice.pitchCents = 0
+                    voice.volume = 0.9
+                }
+                .buttonStyle(NeonButtonStyle(color: theme.dim))
+            }
+        }
+    }
+
+    private func slider(_ lo: String, _ hi: String, _ title: String, value: Binding<Double>, range: ClosedRange<Double>, display: String) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.mono(11, .bold)).foregroundColor(theme.text).frame(width: 90, alignment: .leading)
+            Image(systemName: lo).foregroundColor(theme.dim)
+            Slider(value: value, in: range).frame(maxWidth: 260)
+            Image(systemName: hi).foregroundColor(theme.dim)
+            Text(display).font(.mono(11, .bold)).foregroundColor(theme.primary).frame(width: 60, alignment: .leading)
         }
     }
 }

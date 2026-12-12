@@ -12,7 +12,12 @@ struct LargeFilesView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    ScreenHeader(theme: theme, title: "Grandes e Duplicados", subtitle: "Ache o que ocupa mais espaço e as cópias repetidas", symbol: "doc.on.doc")
+                    HStack {
+                        ScreenHeader(theme: theme, title: "Grandes e Duplicados", subtitle: "Ache o que ocupa mais espaço e as cópias repetidas", symbol: "doc.on.doc")
+                        if store.hasScanned && !store.isWorking {
+                            AIAskButton(theme: theme, title: "IA: o que posso apagar?") { AIPrompts.large(store) }
+                        }
+                    }
 
                     HStack(spacing: 12) {
                         ForEach(LargeMode.allCases) { mode in

@@ -16,7 +16,7 @@ mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 for ARCH in arm64 x86_64; do
   xcrun swiftc -O -parse-as-library \
     -target "${ARCH}-apple-macos13.0" \
-    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation -framework Vision -framework PDFKit -framework QuickLookThumbnailing -framework SceneKit -framework IOKit \
+    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation -framework Vision -framework PDFKit -framework QuickLookThumbnailing -framework SceneKit -framework IOKit -framework Security \
     Sources/*.swift \
     -o "$BUILD/$APP-$ARCH"
 done
@@ -25,6 +25,8 @@ rm "$BUILD/$APP-arm64" "$BUILD/$APP-x86_64"
 
 cp Resources/Info.plist "$BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$BUNDLE/Contents/Info.plist"
+# Número do build: é ele que o app compara para saber se tem atualização.
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER:-0}" "$BUNDLE/Contents/Info.plist"
 printf 'APPL????' > "$BUNDLE/Contents/PkgInfo"
 
 echo "▶ Criando o ícone…"
@@ -91,6 +93,10 @@ productbuild --distribution installer/distribution.xml \
   --package-path "$BUILD" \
   "$BUILD/$APP.pkg"
 rm -rf "$PKGROOT" "$BUILD/TurboClean-component.pkg" "$BUILD/component.plist"
+
+echo "▶ Gerando o .zip da atualização automática…"
+ditto -c -k --sequesterRsrc --keepParent "$BUNDLE" "$BUILD/$APP.zip"
+(cd "$BUILD" && shasum -a 256 "$APP.zip" > "$APP.zip.sha256" && shasum -a 256 "$APP.pkg" > "$APP.pkg.sha256")
 
 echo "▶ Gerando o .dmg (alternativa)…"
 DMGDIR="$BUILD/dmg"

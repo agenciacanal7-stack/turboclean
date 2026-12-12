@@ -188,7 +188,10 @@ struct MonitorView: View {
         let theme = app.theme
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ScreenHeader(theme: theme, title: "Monitor ao Vivo", subtitle: "Processador, memória, disco e internet em tempo real", symbol: "waveform.path.ecg")
+                HStack {
+                    ScreenHeader(theme: theme, title: "Monitor ao Vivo", subtitle: "Processador, memória, disco e internet em tempo real", symbol: "waveform.path.ecg")
+                    AIAskButton(theme: theme, title: "IA: por que está lento?") { AIPrompts.performance(store, app: app) }
+                }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
                     gauge(theme, "PROCESSADOR", "\(Int(store.cpu))%", store.cpuHistory, theme.primary)

@@ -2,8 +2,11 @@ name: Build TurboClean
 
 on:
   push:
-    branches: [main, wip-3.0]
+    branches: [main, 'claude/**']
   workflow_dispatch:
+
+env:
+  VERSION: "4.0"
 
 permissions:
   contents: write
@@ -30,7 +33,7 @@ jobs:
           key: vozes-sherpa-1.13.8-v1
 
       - name: Compilar e gerar instalador
-        run: VERSION=3.0 bash build.sh
+        run: BUILD_NUMBER=${{ github.run_number }} bash build.sh
 
       - name: Testar instalação do .pkg
         run: |
@@ -57,6 +60,21 @@ jobs:
           grep -q VOICE_SELFTEST_OK /tmp/selftest.log
           defaults delete com.turboclean.app voiceSelfTest 2>/dev/null || true
 
+      - name: Testar a busca de atualização (não bloqueia)
+        continue-on-error: true
+        run: |
+          defaults write com.turboclean.app bootEnabled -bool false
+          defaults write com.turboclean.app tourDone -bool true
+          set +e
+          /Applications/TurboClean.app/Contents/MacOS/TurboClean -updateSelfTest YES > /tmp/update.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 30); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null
+          cat /tmp/update.log | tail -5
+          grep -q UPDATE_SELFTEST_OK /tmp/update.log
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/TurboClean.app/Contents/Info.plist
+          ls -la build/
+
       - name: Captura de tela (opcional)
         continue-on-error: true
         run: |
@@ -72,7 +90,7 @@ jobs:
           sleep 40
           screencapture -x build/screenshot-limpeza.png || true
           pkill -x TurboClean || true
-          for S in arcade macnovo crossdupes move search diskmap monitor; do
+          for S in dashboard assistant settings arcade macnovo monitor; do
             sleep 2
             open /Applications/TurboClean.app --args -startSection $S
             sleep 10
@@ -85,7 +103,7 @@ jobs:
           name: TurboClean-${{ matrix.os }}
           path: |
             build/TurboClean.pkg
-            build/TurboClean.dmg
+            build/TurboClean.zip
             build/*.png
 
       - name: Publicar na página de versões
@@ -93,9 +111,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v3.0-build${{ github.run_number }}"
-          gh release create "$TAG" build/TurboClean.pkg build/TurboClean.dmg $(ls build/*.png 2>/dev/null) \
+          TAG="v${VERSION}-build${{ github.run_number }}"
+          gh release create "$TAG" build/TurboClean.pkg build/TurboClean.pkg.sha256 build/TurboClean.zip build/TurboClean.zip.sha256 build/TurboClean.dmg $(ls build/*.png 2>/dev/null) \
             --repo "${{ github.repository }}" \
-            --title "TurboClean 3.0 (build ${{ github.run_number }})" \
-            --notes "Baixe o **TurboClean.pkg** e dê dois cliques para instalar." \
+            --title "TurboClean ${VERSION} (build ${{ github.run_number }})" \
+            --notes-file RELEASE_NOTES.md \
             --latest
