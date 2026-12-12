@@ -117,3 +117,13 @@ jobs:
             --title "TurboClean ${VERSION} (build ${{ github.run_number }})" \
             --notes-file RELEASE_NOTES.md \
             --latest
+
+      - name: Prévia das telas (branches de trabalho)
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view previa-telas --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create previa-telas --repo "${{ github.repository }}" --prerelease --title "Prévia das telas (não instalar)" --notes "Capturas automáticas das versões em teste. Não é para instalar." --target "${{ github.sha }}"
+          gh release upload previa-telas build/*.png --clobber --repo "${{ github.repository }}"

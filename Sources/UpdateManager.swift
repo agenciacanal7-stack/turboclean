@@ -9,7 +9,7 @@ import CryptoKit
 @MainActor
 final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
-    static let repo = "agenciacanal7-stack/turboclean"
+    nonisolated static let repo = "agenciacanal7-stack/turboclean"
 
     struct Release: Equatable {
         let tag: String
