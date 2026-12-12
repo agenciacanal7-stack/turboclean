@@ -195,9 +195,9 @@ struct LaunchpadView: View {
 
                 // Console de status: nota, próximo passo e robô
                 HStack(alignment: .top, spacing: 16) {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 14) {
                         SpeedometerGauge(theme: theme, value: score, label: healthLabel(score))
-                            .frame(width: 210, height: 175)
+                            .frame(width: 240, height: 205)
                         if let v = volume {
                             Text("\(formatBytes(v.free)) livres")
                                 .font(.mono(13, .black)).foregroundColor(theme.text)
@@ -347,8 +347,9 @@ struct LaunchpadView: View {
             Button {
                 MascotVoice.shared.say("\(s.title). \(s.text)", force: true)
             } label: {
-                RobotSprite(theme: theme, mood: s.mood, size: 120)
-                    .frame(width: 120, height: 120)
+                RobotSprite(theme: theme, mood: s.mood, size: 110)
+                    .frame(width: 110, height: 110)
+                    .fixedSize()
             }
             .buttonStyle(.plain)
             .help("Clique no robô para ele falar")
