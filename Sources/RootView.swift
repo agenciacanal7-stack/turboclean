@@ -29,6 +29,7 @@ struct RootView: View {
     @State private var sidebarOpen = false
     @State private var appActive = true
     @AppStorage("lightEffects") private var lightEffects = false
+    @ObservedObject private var updater = UpdateManager.shared
 
     static let collapsedWidth: CGFloat = 72
 
@@ -51,7 +52,9 @@ struct RootView: View {
                 ZStack {
                     Group {
                         switch app.section {
-                        case .home: HomeView()
+                        case .home: LaunchpadView()
+                        case .assistant: AssistantView()
+                        case .dashboard: HomeView()
                         case .clean: CleanView()
                         case .organizer: OrganizerView()
                         case .large: LargeFilesView()
@@ -98,6 +101,7 @@ struct RootView: View {
             if app.themeKind == .crt {
                 CRTOverlay().ignoresSafeArea().allowsHitTesting(false)
             }
+            UpdateFloatingBanner(theme: theme)
             AchievementToastView()
             HUDOverlay(theme: theme)
             ChestOverlay()
@@ -116,6 +120,10 @@ struct RootView: View {
             }
             if cleaner.showCelebration, let report = cleaner.lastReport {
                 CelebrationView(report: report) { cleaner.showCelebration = false }
+                    .transition(.opacity)
+            }
+            if updater.showSheet {
+                UpdateSheet(theme: theme)
                     .transition(.opacity)
             }
             if app.showBoot {
@@ -172,7 +180,7 @@ struct SidebarView: View {
                         + Text("CLEAN")
                             .font(.mono(18, .black))
                             .foregroundColor(theme.secondary)
-                        Text("v3.0 // MAC MINI M1")
+                        Text("v\(UpdateManager.shared.currentVersion) // MAC MINI M1")
                             .font(.mono(9))
                             .foregroundColor(theme.dim)
                     }
@@ -520,12 +528,13 @@ struct BootView: View {
     @State private var showCartridge = true
 
     private let lines = [
-        "TURBOCLEAN OS v3.0  (C) 2026",
+        "TURBOCLEAN OS v4.0  (C) 2026",
         "PROCESSADOR APPLE M1 ............ OK",
         "MEMÓRIA ......................... OK",
         "VERIFICANDO DISCOS .............. OK",
         "CARREGANDO TURBINA .............. OK",
         "VOZES NEURAIS ................... OK",
+        "INTELIGÊNCIA ARTIFICIAL ......... OK",
         "MODO SEGURO ..................... ATIVO",
         "",
         "SISTEMA PRONTO.",

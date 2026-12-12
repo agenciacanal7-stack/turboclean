@@ -217,7 +217,12 @@ struct StartupView: View {
         let theme = app.theme
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ScreenHeader(theme: theme, title: "Inicialização", subtitle: "O que liga junto com o Mac e fica rodando escondido", symbol: "power")
+                HStack {
+                    ScreenHeader(theme: theme, title: "Inicialização", subtitle: "O que liga junto com o Mac e fica rodando escondido", symbol: "power")
+                    if !store.items.isEmpty {
+                        AIAskButton(theme: theme, title: "IA: o que posso desligar?") { AIPrompts.startup(store) }
+                    }
+                }
 
                 HStack(spacing: 14) {
                     statBox(theme, "\(store.items.filter { $0.enabled }.count)", "LIGADOS")

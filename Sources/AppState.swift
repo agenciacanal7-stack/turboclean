@@ -4,13 +4,15 @@ import AppKit
 // MARK: - Seções do menu lateral
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, clean, macnovo, large, crossdupes, similar, diskmap, organizer, move, search, monitor, diskhealth, startup, uninstaller, workshop, arcade, history, settings
+    case home, assistant, dashboard, clean, macnovo, large, crossdupes, similar, diskmap, organizer, move, search, monitor, diskhealth, startup, uninstaller, workshop, arcade, history, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .home: return "Início"
+        case .assistant: return "Robô IA"
+        case .dashboard: return "Central de Comando"
         case .clean: return "Limpeza"
         case .macnovo: return "Modo Mac Novo"
         case .crossdupes: return "Cópias entre HDs"
@@ -33,7 +35,9 @@ enum AppSection: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .home: return "gauge.with.dots.needle.67percent"
+        case .home: return "house.fill"
+        case .assistant: return "brain.head.profile"
+        case .dashboard: return "gauge.with.dots.needle.67percent"
         case .clean: return "sparkles"
         case .macnovo: return "wand.and.stars"
         case .crossdupes: return "externaldrive.badge.checkmark"
@@ -55,7 +59,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 
     static let groups: [(title: String, sections: [AppSection])] = [
-        ("", [.home]),
+        ("", [.home, .assistant, .dashboard]),
         ("LIMPAR", [.clean, .macnovo, .large, .crossdupes, .similar, .uninstaller]),
         ("ORGANIZAR", [.organizer, .search, .move]),
         ("DISCOS", [.diskmap, .diskhealth]),
@@ -146,7 +150,12 @@ final class AppState: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        themeKind = ThemeKind(rawValue: d.string(forKey: "theme") ?? "") ?? .neon
+        // 4.0: o visual novo (Console Vintage) entra uma vez; depois vale a escolha do Micael.
+        if !d.bool(forKey: "v4DesignApplied") {
+            d.set(true, forKey: "v4DesignApplied")
+            d.set(ThemeKind.vintage.rawValue, forKey: "theme")
+        }
+        themeKind = ThemeKind(rawValue: d.string(forKey: "theme") ?? "") ?? .vintage
         safeMode = d.object(forKey: "safeMode") as? Bool ?? true
         protectedFolders = d.stringArray(forKey: "protectedFolders") ?? []
         bootEnabled = d.object(forKey: "bootEnabled") as? Bool ?? true

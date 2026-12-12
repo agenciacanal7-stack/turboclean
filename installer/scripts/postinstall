@@ -2,6 +2,8 @@
 # Abre o TurboClean para o usuário logado assim que a instalação termina.
 CONSOLE_USER=$(stat -f%Su /dev/console)
 if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ]; then
+  # O app fica no nome do usuário: assim o botão "Bora dar um upgrade!" atualiza sem pedir senha.
+  chown -R "$CONSOLE_USER":staff "/Applications/TurboClean.app" 2>/dev/null || true
   USER_ID=$(id -u "$CONSOLE_USER")
   launchctl asuser "$USER_ID" sudo -u "$CONSOLE_USER" open "/Applications/TurboClean.app" >/dev/null 2>&1 || true
 fi

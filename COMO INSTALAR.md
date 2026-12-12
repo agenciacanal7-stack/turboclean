@@ -1,6 +1,15 @@
-# ⚡ TurboClean 2.0: como instalar e usar
+# ⚡ TurboClean 4.0: como instalar e usar
 
 > Já tem a versão anterior? É só instalar esta por cima, do mesmo jeito.
+> **Da 4.0 em diante você não precisa mais baixar nada:** quando sair versão nova, aparece **"Bora dar um upgrade!"** no topo do app. Clique e ele se atualiza sozinho.
+
+## Novidades da 4.0
+
+1. **Ligar a IA (1 minuto, grátis):** abra **Ajustes → Inteligência Artificial**, clique em **Abrir o Google AI Studio**, crie a chave (**Create API key**), copie, cole no app e clique em **Salvar**. A chave fica no cofre do Mac (Keychain). Se o Mac perguntar se o TurboClean pode usar o Keychain, clique em **Sempre Permitir**.
+2. **Robô IA:** botão **3** da tela inicial. Pergunte qualquer coisa sobre o Mac.
+3. **Botões ✨ IA** na Limpeza, em Grandes e Duplicados, no Desinstalador, na Inicialização e no Monitor: a IA diz o que pode sair ✅, o que revisar ⚠️ e o que deixar ⛔.
+4. **Vozes do Gemini:** em **Ajustes → Voz do robô**, escolha **Gemini (nuvem)**, uma das 30 vozes e o jeito de falar. Dá para ajustar velocidade, tom e volume.
+5. **Atualização:** **Ajustes → Atualizações** mostra a versão e tem o botão **Relatar um problema**. A cada 14 dias uma revisão automática corrige falhas e publica a versão nova.
 
 ## Instalar no Mac Mini (uns 3 minutos)
 

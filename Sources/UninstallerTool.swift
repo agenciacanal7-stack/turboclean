@@ -182,6 +182,9 @@ struct UninstallerView: View {
             // Lista de apps
             VStack(alignment: .leading, spacing: 12) {
                 ScreenHeader(theme: theme, title: "Desinstalador", subtitle: "Remove o app e os restos espalhados", symbol: "xmark.app")
+                if !store.apps.isEmpty {
+                    AIAskButton(theme: theme, title: "IA: quais apps posso tirar?") { AIPrompts.apps(store) }
+                }
                 TextField("Procurar app…", text: $store.search)
                     .textFieldStyle(.roundedBorder)
                     .font(.mono(12))

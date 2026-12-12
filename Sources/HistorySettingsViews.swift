@@ -126,6 +126,17 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 ScreenHeader(theme: theme, title: "Ajustes", subtitle: "Segurança, aparência e pastas protegidas", symbol: "slider.horizontal.3")
 
+                section(theme, "ATUALIZAÇÕES") {
+                    UpdateSettingsPanel(theme: theme)
+                }
+
+                section(theme, "INTELIGÊNCIA ARTIFICIAL (GEMINI)") {
+                    Text("Liga a IA do Google nas ferramentas (botões ✨) e no Robô IA. Você usa a sua própria chave, que fica no cofre do Mac.")
+                        .font(.mono(10)).foregroundColor(theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    AIKeySetup(theme: theme)
+                }
+
                 section(theme, "MODO SEGURO") {
                     Toggle(isOn: $app.safeMode) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -186,7 +197,7 @@ struct SettingsView: View {
                         }
                     }
                     Toggle(isOn: $lightEffects) {
-                        Label("Modo leve (menos animações, mais desempenho)", systemImage: "hare.fill")
+                        Label("Modo calmo (menos animações e brilho, mais desempenho)", systemImage: "leaf.fill")
                             .font(.mono(12)).foregroundColor(theme.text)
                     }
                     .toggleStyle(.switch)
@@ -279,7 +290,7 @@ struct SettingsView: View {
                     .buttonStyle(NeonButtonStyle(color: theme.accent))
                 }
 
-                Text("TURBOCLEAN v3.0 • feito sob medida para o Micael")
+                Text("TURBOCLEAN v\(UpdateManager.shared.currentVersion) • feito sob medida para o Micael")
                     .font(.mono(9))
                     .foregroundColor(theme.dim)
             }

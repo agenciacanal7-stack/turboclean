@@ -57,6 +57,24 @@ struct TurboCleanApp: App {
                     background.start()
                     achievements.attach(history)
                     ChiptunePlayer.shared.startIfEnabled()
+                    UpdateManager.shared.start()
+                    if UserDefaults.standard.bool(forKey: "justUpdated") {
+                        UserDefaults.standard.set(false, forKey: "justUpdated")
+                        SoundFX.shared.play(.success)
+                        MascotVoice.shared.say("Upgrade concluído! Agora estou na versão \(UpdateManager.shared.currentVersion).")
+                    }
+                    // Teste automático da atualização (usado só no robô de testes): lê a última versão no GitHub e fecha.
+                    if UserDefaults.standard.bool(forKey: "updateSelfTest") {
+                        Task {
+                            do {
+                                let r = try await UpdateManager.fetchLatest()
+                                print("UPDATE_SELFTEST_OK tag=\(r.tag) build=\(r.build) local=\(UpdateManager.shared.currentBuild) zip=\(r.zipURL != nil)")
+                            } catch {
+                                print("UPDATE_SELFTEST_FAIL \(error.localizedDescription)")
+                            }
+                            exit(0)
+                        }
+                    }
                     // Teste automático da voz (usado só no robô de testes): fala com os 3 efeitos e fecha.
                     if UserDefaults.standard.bool(forKey: "voiceSelfTest") {
                         let v = MascotVoice.shared

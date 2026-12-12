@@ -3,12 +3,13 @@ import SwiftUI
 // MARK: - Temas
 
 enum ThemeKind: String, CaseIterable, Identifiable {
-    case neon, terminal, amber, matrix, tron, crt
+    case vintage, neon, terminal, amber, matrix, tron, crt
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .vintage: return "Console Vintage"
         case .neon: return "Neon Synthwave"
         case .terminal: return "Terminal Verde"
         case .amber: return "Monitor Âmbar"
@@ -21,7 +22,7 @@ enum ThemeKind: String, CaseIterable, Identifiable {
     /// Conquista que libera a skin (nil = já vem liberada).
     var unlockedBy: Achievement? {
         switch self {
-        case .neon, .terminal, .amber: return nil
+        case .vintage, .neon, .terminal, .amber: return nil
         case .matrix: return .firstMission
         case .tron: return .firstGB
         case .crt: return .organizer
@@ -41,6 +42,18 @@ struct Theme {
 
     static func make(_ kind: ThemeKind) -> Theme {
         switch kind {
+        case .vintage:
+            // Painel de rádio/fliperama dos anos 70-80: âmbar quente, verde-água de fósforo e creme.
+            return Theme(
+                primary: Color(red: 1.0, green: 0.66, blue: 0.2),
+                secondary: Color(red: 0.24, green: 0.86, blue: 0.76),
+                accent: Color(red: 0.98, green: 0.84, blue: 0.5),
+                background: Color(red: 0.075, green: 0.055, blue: 0.045),
+                panel: Color(red: 0.15, green: 0.11, blue: 0.085),
+                text: Color(red: 0.99, green: 0.94, blue: 0.84),
+                dim: Color(red: 0.66, green: 0.56, blue: 0.44),
+                danger: Color(red: 0.96, green: 0.34, blue: 0.25)
+            )
         case .neon:
             return Theme(
                 primary: Color(red: 0.0, green: 0.95, blue: 1.0),

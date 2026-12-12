@@ -23,6 +23,9 @@ struct CleanView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center) {
                     ScreenHeader(theme: theme, title: "Limpeza", subtitle: headline, symbol: "sparkles")
+                    if !cleaner.results.isEmpty && !cleaner.isBusy {
+                        AIAskButton(theme: theme, title: "IA: o que limpar?") { AIPrompts.clean(cleaner) }
+                    }
                     StepsIndicator(theme: theme, current: step)
                     TurbineView(theme: theme, speed: turbineSpeed, size: 58)
                         .padding(.leading, 10)
