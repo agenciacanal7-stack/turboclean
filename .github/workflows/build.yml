@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  VERSION: "4.0"
+  VERSION: "5.0"
 
 permissions:
   contents: write
@@ -90,7 +90,7 @@ jobs:
           sleep 40
           screencapture -x build/screenshot-limpeza.png || true
           pkill -x TurboClean || true
-          for S in dashboard assistant settings arcade macnovo monitor; do
+          for S in large monitor maintenance settings arcade; do
             sleep 2
             open /Applications/TurboClean.app --args -startSection $S
             sleep 10

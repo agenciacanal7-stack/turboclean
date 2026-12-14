@@ -53,25 +53,16 @@ struct RootView: View {
                     Group {
                         switch app.section {
                         case .home: LaunchpadView()
-                        case .assistant: AssistantView()
-                        case .dashboard: HomeView()
                         case .clean: CleanView()
-                        case .organizer: OrganizerView()
                         case .large: LargeFilesView()
+                        case .organizer: OrganizerView()
+                        case .move: MoveToDriveView()
+                        case .uninstaller: UninstallerView()
+                        case .monitor: MonitorView()
+                        case .maintenance: MaintenanceHubView()
+                        case .arcade: ArcadeView()
                         case .history: HistoryView()
                         case .settings: SettingsView()
-                        case .similar: SimilarMediaView()
-                        case .diskmap: DiskMapView()
-                        case .monitor: MonitorView()
-                        case .diskhealth: DiskHealthView()
-                        case .startup: StartupView()
-                        case .uninstaller: UninstallerView()
-                        case .arcade: ArcadeView()
-                        case .workshop: WorkshopView()
-                        case .macnovo: MacNovoView()
-                        case .crossdupes: CrossDupesView()
-                        case .move: MoveToDriveView()
-                        case .search: ContentSearchView()
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -171,7 +162,7 @@ struct SidebarView: View {
         let theme = app.theme
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                TurbineView(theme: theme, speed: cleaner.isBusy ? 0.9 : 0.08, size: 40)
+                TurboLogoBadge(theme: theme, size: 40)
                 if expanded {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("TURBO")
@@ -180,7 +171,7 @@ struct SidebarView: View {
                         + Text("CLEAN")
                             .font(.mono(18, .black))
                             .foregroundColor(theme.secondary)
-                        Text("v\(UpdateManager.shared.currentVersion) // MAC MINI M1")
+                        Text("v\(UpdateManager.shared.currentVersion) // ARCADE")
                             .font(.mono(9))
                             .foregroundColor(theme.dim)
                     }

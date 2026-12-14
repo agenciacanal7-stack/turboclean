@@ -1,115 +1,71 @@
 import SwiftUI
 import AppKit
 
+/// Pesados & Clones (F3): unifica Arquivos Grandes, Duplicados, Fotos Parecidas e Cópias entre HDs
+/// em abas limpas e cards em grade (Arcade Vintage, menos texto, foco visual).
 struct LargeFilesView: View {
+    enum HubTab: String, CaseIterable, Identifiable {
+        case large, dupes, similar, crossdupes
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .large: return "Grandes"
+            case .dupes: return "Duplicados"
+            case .similar: return "Fotos Parecidas"
+            case .crossdupes: return "Entre HDs"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .large: return "arrow.up.doc.fill"
+            case .dupes: return "doc.on.doc.fill"
+            case .similar: return "photo.stack.fill"
+            case .crossdupes: return "externaldrive.badge.checkmark"
+            }
+        }
+    }
+
     @EnvironmentObject var app: AppState
     @EnvironmentObject var store: LargeFilesStore
     @EnvironmentObject var history: HistoryStore
+    @State private var tab: HubTab = .large
     @State private var showConfirm = false
+
+    private let cardGrid = [GridItem(.adaptive(minimum: 270), spacing: 14)]
 
     var body: some View {
         let theme = app.theme
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        ScreenHeader(theme: theme, title: "Grandes e Duplicados", subtitle: "Ache o que ocupa mais espaço e as cópias repetidas", symbol: "doc.on.doc")
-                        if store.hasScanned && !store.isWorking {
-                            AIAskButton(theme: theme, title: "IA: o que posso apagar?") { AIPrompts.large(store) }
-                        }
+            // Barra de abas limpa no topo
+            HStack(spacing: 10) {
+                ForEach(HubTab.allCases) { item in
+                    Button {
+                        SoundFX.shared.play(.click)
+                        tab = item
+                        if item == .large { store.mode = .large }
+                        if item == .dupes { store.mode = .duplicates }
+                    } label: {
+                        Label(item.title, systemImage: item.symbol)
+                            .font(.mono(12, .bold))
                     }
-
-                    HStack(spacing: 12) {
-                        ForEach(LargeMode.allCases) { mode in
-                            Button(mode.title) {
-                                store.mode = mode
-                            }
-                            .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: store.mode == mode))
-                        }
-                        Spacer()
-                    }
-
-                    HStack(spacing: 16) {
-                        Image(systemName: "folder.fill")
-                            .font(.system(size: 22))
-                            .foregroundColor(theme.primary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Onde procurar")
-                                .font(.mono(10, .bold))
-                                .foregroundColor(theme.dim)
-                            Text((store.folder.path as NSString).abbreviatingWithTildeInPath)
-                                .font(.mono(13, .bold))
-                                .foregroundColor(theme.text)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                        Button("Trocar pasta") {
-                            if let url = app.chooseFolder(message: "Onde procurar arquivos grandes ou duplicados?", startAt: store.folder) {
-                                store.folder = url
-                            }
-                        }
-                        .buttonStyle(NeonButtonStyle(color: theme.accent))
-                        Button {
-                            store.scan(protected: app.protectedFolders)
-                        } label: {
-                            Label("Procurar", systemImage: "magnifyingglass")
-                        }
-                        .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: true))
-                        .disabled(store.isWorking)
-                    }
-                    .padding(16)
-                    .neonPanel(theme, glow: false)
-
-                    if store.mode == .large {
-                        HStack(spacing: 12) {
-                            Text("Maiores que")
-                                .font(.mono(11))
-                                .foregroundColor(theme.text)
-                            Slider(value: $store.minSizeMB, in: 50...5000, step: 50)
-                                .frame(maxWidth: 320)
-                            Text(formatBytes(Int64(store.minSizeMB * 1_048_576)))
-                                .font(.mono(12, .bold))
-                                .foregroundColor(theme.primary)
-                                .frame(width: 90, alignment: .leading)
-                            Spacer()
-                        }
-                    } else {
-                        Text("Compara o conteúdo dos arquivos (não só o nome). Arquivos menores que 1 MB são ignorados. O mais antigo de cada grupo fica guardado como original.")
-                            .font(.mono(10))
-                            .foregroundColor(theme.dim)
-                    }
-
-                    if store.isWorking {
-                        HStack(spacing: 14) {
-                            TurbineView(theme: theme, speed: 0.7, size: 46)
-                            Text(store.progressText)
-                                .font(.mono(12))
-                                .foregroundColor(theme.text)
-                        }
-                    }
-
-                    if let msg = store.message {
-                        HStack(spacing: 10) {
-                            Image(systemName: "info.circle.fill").foregroundColor(theme.primary)
-                            Text(msg).font(.mono(11)).foregroundColor(theme.text)
-                            Spacer()
-                        }
-                        .padding(12)
-                        .neonPanel(theme)
-                    }
-
-                    if store.hasScanned && !store.isWorking {
-                        if store.mode == .large {
-                            largeList(theme)
-                        } else {
-                            duplicatesList(theme)
-                        }
-                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: tab == item))
                 }
-                .padding(26)
+                Spacer()
             }
-            footer(theme)
+            .padding(.horizontal, 26)
+            .padding(.top, 20)
+            .padding(.bottom, 10)
+
+            Divider().background(theme.primary.opacity(0.25))
+
+            switch tab {
+            case .similar:
+                SimilarMediaView()
+            case .crossdupes:
+                CrossDupesView()
+            case .large, .dupes:
+                mainContent(theme)
+            }
         }
         .alert("Mandar para a Lixeira?", isPresented: $showConfirm) {
             Button("Cancelar", role: .cancel) {}
@@ -118,71 +74,186 @@ struct LargeFilesView: View {
                 store.moveSelectedToTrash(history: history, protected: app.protectedFolders)
             }
         } message: {
-            Text("\(store.selected.count) arquivos (\(formatBytes(store.selectedSize))) vão para a Lixeira. Dá para recuperar até você esvaziar a Lixeira.")
+            Text("\(store.selected.count) arquivos (\(formatBytes(store.selectedSize))) vão para a Lixeira.")
         }
     }
 
-    private func largeList(_ theme: Theme) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if store.largeFiles.isEmpty {
-                Text("Nenhum arquivo desse tamanho por aqui.")
-                    .font(.mono(12)).foregroundColor(theme.text)
-            }
-            ForEach(store.largeFiles) { file in
-                fileRow(theme, file)
-            }
-        }
-    }
+    private func mainContent(_ theme: Theme) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ScreenHeader(
+                        theme: theme,
+                        title: tab == .large ? "Arquivos Grandes" : "Arquivos Duplicados",
+                        subtitle: tab == .large ? "Os maiores arquivos em caixinhas fáceis de revisar" : "Cópias idênticas — o original fica protegido",
+                        symbol: tab.symbol
+                    )
 
-    private func duplicatesList(_ theme: Theme) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if store.groups.isEmpty {
-                Text("Nenhum arquivo duplicado encontrado. 👾")
-                    .font(.mono(12)).foregroundColor(theme.text)
-            } else {
-                Text("\(store.groups.count) grupos de cópias  •  \(formatBytes(store.groups.reduce(0) { $0 + $1.wasted })) desperdiçados")
-                    .font(.mono(12, .bold))
-                    .foregroundColor(theme.secondary)
-            }
-            ForEach(store.groups) { group in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(group.files.count) cópias de \(group.files.first?.url.lastPathComponent ?? "")  •  \(formatBytes(group.files.first?.size ?? 0)) cada")
-                        .font(.mono(11, .bold))
-                        .foregroundColor(theme.text)
-                    ForEach(Array(group.files.enumerated()), id: \.element.id) { index, file in
-                        fileRow(theme, file, badge: index == 0 ? "original" : nil)
+                    // Caixa de controle compacta
+                    HStack(spacing: 14) {
+                        CRTIcon(theme: theme, symbol: "folder.fill", color: theme.primary, size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("PASTA").font(.mono(9, .bold)).foregroundColor(theme.dim)
+                            Text((store.folder.path as NSString).abbreviatingWithTildeInPath)
+                                .font(.mono(13, .bold)).foregroundColor(theme.text)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer()
+                        if tab == .large {
+                            HStack(spacing: 8) {
+                                Text("Acima de \(formatBytes(Int64(store.minSizeMB * 1_048_576)))")
+                                    .font(.mono(11, .bold)).foregroundColor(theme.primary)
+                                Slider(value: $store.minSizeMB, in: 50...5000, step: 50)
+                                    .frame(width: 140)
+                            }
+                        }
+                        Button("Trocar") {
+                            if let url = app.chooseFolder(message: "Onde procurar?", startAt: store.folder) {
+                                store.folder = url
+                            }
+                        }
+                        .buttonStyle(NeonButtonStyle(color: theme.accent))
+
+                        Button {
+                            store.mode = tab == .large ? .large : .duplicates
+                            store.scan(protected: app.protectedFolders)
+                        } label: {
+                            Label("Procurar", systemImage: "magnifyingglass")
+                        }
+                        .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: true))
+                        .disabled(store.isWorking)
+                    }
+                    .padding(16)
+                    .vintagePanel(theme, color: theme.primary)
+
+                    if store.isWorking {
+                        HStack(spacing: 14) {
+                            TurbineView(theme: theme, speed: 0.7, size: 44)
+                            Text(store.progressText).font(.mono(12, .bold)).foregroundColor(theme.text)
+                        }
+                        .padding(14)
+                        .vintagePanel(theme, color: theme.secondary, lit: true)
+                    }
+
+                    if let msg = store.message {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill").foregroundColor(theme.secondary)
+                            Text(msg).font(.mono(12, .bold)).foregroundColor(theme.text)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .vintagePanel(theme, color: theme.secondary)
+                    }
+
+                    if store.hasScanned && !store.isWorking {
+                        if tab == .large {
+                            largeGrid(theme)
+                        } else {
+                            duplicatesGrid(theme)
+                        }
                     }
                 }
-                .padding(12)
-                .neonPanel(theme, color: theme.secondary, glow: false)
+                .padding(26)
+            }
+            footer(theme)
+        }
+    }
+
+    private func largeGrid(_ theme: Theme) -> some View {
+        Group {
+            if store.largeFiles.isEmpty {
+                emptyBox(theme, title: "Nenhum arquivo desse tamanho", symbol: "checkmark.seal.fill")
+            } else {
+                LazyVGrid(columns: cardGrid, spacing: 14) {
+                    ForEach(store.largeFiles) { file in
+                        fileCard(theme, file, badge: nil)
+                    }
+                }
             }
         }
     }
 
-    private func fileRow(_ theme: Theme, _ file: FoundFile, badge: String? = nil) -> some View {
-        HStack(spacing: 8) {
-            NeonCheckBox(theme: theme, state: store.selected.contains(file.id) ? .on : .off) { store.toggle(file) }
-            Image(nsImage: NSWorkspace.shared.icon(forFile: file.url.path))
-                .resizable()
-                .frame(width: 22, height: 22)
+    private func duplicatesGrid(_ theme: Theme) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if store.groups.isEmpty {
+                emptyBox(theme, title: "Nenhum duplicado encontrado", symbol: "checkmark.seal.fill")
+            } else {
+                HStack(spacing: 10) {
+                    PanelLED(color: theme.secondary, on: true)
+                    Text("\(store.groups.count) GRUPOS  ·  \(formatBytes(store.groups.reduce(0) { $0 + $1.wasted })) RECUPERÁVEIS")
+                        .font(.mono(11, .black)).foregroundColor(theme.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 14)], spacing: 14) {
+                    ForEach(store.groups) { group in
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(group.files.first?.url.lastPathComponent ?? "Arquivo")
+                                    .font(.mono(13, .black)).foregroundColor(theme.text).lineLimit(1)
+                                Spacer()
+                                Pill("\(group.files.count) cópias · \(formatBytes(group.files.first?.size ?? 0))", color: theme.secondary)
+                            }
+                            ForEach(Array(group.files.enumerated()), id: \.element.id) { index, file in
+                                dupeCompactRow(theme, file, isOriginal: index == 0)
+                            }
+                        }
+                        .padding(14)
+                        .vintagePanel(theme, color: theme.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func fileCard(_ theme: Theme, _ file: FoundFile, badge: String?) -> some View {
+        let isSelected = store.selected.contains(file.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: file.url.path))
+                    .resizable()
+                    .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.url.lastPathComponent)
+                        .font(.mono(12, .black)).foregroundColor(theme.text).lineLimit(1)
+                    Text((file.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+                        .font(.mono(9)).foregroundColor(theme.dim).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                NeonCheckBox(theme: theme, state: isSelected ? .on : .off) { store.toggle(file) }
+            }
+            HStack {
+                Text(formatBytes(file.size))
+                    .font(.mono(16, .black))
+                    .foregroundColor(isSelected ? theme.secondary : theme.primary)
+                if let badge { Pill(badge, color: theme.primary) }
+                Spacer()
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                } label: {
+                    Label("Ver", systemImage: "folder")
+                        .font(.mono(10, .bold))
+                }
+                .buttonStyle(.borderless)
+                .foregroundColor(theme.dim)
+            }
+        }
+        .padding(14)
+        .vintagePanel(theme, color: isSelected ? theme.secondary : theme.primary, lit: isSelected)
+        .onTapGesture { store.toggle(file) }
+    }
+
+    private func dupeCompactRow(_ theme: Theme, _ file: FoundFile, isOriginal: Bool) -> some View {
+        let isSelected = store.selected.contains(file.id)
+        return HStack(spacing: 8) {
+            NeonCheckBox(theme: theme, state: isSelected ? .on : .off) { store.toggle(file) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(file.url.lastPathComponent)
-                        .font(.mono(11, .semibold))
-                        .foregroundColor(theme.text)
-                        .lineLimit(1)
-                    if let badge = badge { Pill(badge, color: theme.primary) }
+                    Pill(isOriginal ? "ORIGINAL" : "CÓPIA", color: isOriginal ? theme.primary : theme.secondary)
+                    Text(formatDate(file.modified)).font(.mono(9)).foregroundColor(theme.dim)
                 }
-                Text((file.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath + "  •  " + formatDate(file.modified))
-                    .font(.mono(9))
-                    .foregroundColor(theme.dim)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                Text((file.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+                    .font(.mono(10)).foregroundColor(theme.text).lineLimit(1).truncationMode(.middle)
             }
-            Spacer()
-            Text(formatBytes(file.size))
-                .font(.mono(12, .bold))
-                .foregroundColor(theme.text)
+            Spacer(minLength: 0)
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([file.url])
             } label: {
@@ -192,18 +263,26 @@ struct LargeFilesView: View {
             .foregroundColor(theme.dim)
             .help("Mostrar no Finder")
         }
-        .padding(.vertical, 3)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(theme.background.opacity(0.6)))
+    }
+
+    private func emptyBox(_ theme: Theme, title: String, symbol: String) -> some View {
+        HStack(spacing: 14) {
+            CRTIcon(theme: theme, symbol: symbol, color: theme.secondary, size: 48)
+            Text(title).font(.mono(14, .bold)).foregroundColor(theme.text)
+            Spacer()
+        }
+        .padding(18)
+        .vintagePanel(theme, color: theme.secondary)
     }
 
     private func footer(_ theme: Theme) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text("SELECIONADO")
-                    .font(.mono(10, .bold))
-                    .foregroundColor(theme.dim)
-                Text("\(formatBytes(store.selectedSize))  •  \(store.selected.count) arquivos")
-                    .font(.mono(17, .black))
-                    .foregroundColor(theme.text)
+                Text("SELECIONADO").font(.mono(10, .bold)).foregroundColor(theme.dim)
+                Text("\(formatBytes(store.selectedSize))  ·  \(store.selected.count) arquivos")
+                    .font(.mono(16, .black)).foregroundColor(theme.text)
             }
             Spacer()
             Button {
@@ -216,7 +295,7 @@ struct LargeFilesView: View {
         }
         .padding(.horizontal, 26)
         .padding(.vertical, 14)
-        .background(theme.panel.opacity(0.8))
-        .overlay(Rectangle().fill(theme.primary.opacity(0.4)).frame(height: 1), alignment: .top)
+        .background(theme.panel.opacity(0.85))
+        .overlay(Rectangle().fill(theme.primary.opacity(0.35)).frame(height: 1), alignment: .top)
     }
 }

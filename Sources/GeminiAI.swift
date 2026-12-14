@@ -85,7 +85,7 @@ final class GeminiAI: ObservableObject {
     Comece com uma linha de resumo. Use os marcadores ✅ (pode tirar sem medo), ⚠️ (revise antes) e ⛔ (não mexa) quando falar de arquivos ou apps.
     Nunca invente arquivos ou números que não estão nos dados. Se não souber, diga que não sabe.
     Nunca sugira comandos perigosos no Terminal (como rm -rf ou sudo). Prefira as ferramentas do próprio TurboClean.
-    Ferramentas do TurboClean: Limpeza, Turbo de 1 botão, Organizador, Grandes e Duplicados, Fotos Parecidas, Desinstalador, Inicialização, Monitor ao Vivo, Oficina, Mapa do Disco, Saúde do Disco, Mudança para o HD.
+    Ferramentas do TurboClean: Limpeza, Turbo de 1 botão, Pesados & Clones (Grandes, Duplicados, Fotos Parecidas e Cópias entre HDs), Organizar, Mudança HD, Desinstalar, Desempenho e Manutenção (Inicialização, Saúde do Disco, Oficina e Modo Mac Novo).
     """
 
     private init() {

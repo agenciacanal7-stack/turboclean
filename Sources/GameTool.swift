@@ -115,11 +115,9 @@ final class GameStore: ObservableObject {
         DailyMission(id: "free500", title: "Libere 500 MB", symbol: "arrow.down.circle.fill", xp: 80),
         DailyMission(id: "organize", title: "Organize uma pasta", symbol: "folder.badge.gearshape", xp: 70),
         DailyMission(id: "trash", title: "Esvazie a Lixeira", symbol: "trash.fill", xp: 50),
-        DailyMission(id: "monitor", title: "Confira o Monitor ao vivo", symbol: "waveform.path.ecg", xp: 40),
-        DailyMission(id: "search", title: "Ache um arquivo pela Busca", symbol: "text.magnifyingglass", xp: 50),
-        DailyMission(id: "crossdupes", title: "Procure cópias entre os HDs", symbol: "externaldrive.badge.checkmark", xp: 60),
-        DailyMission(id: "workshop", title: "Passe na Oficina", symbol: "wrench.and.screwdriver.fill", xp: 40),
-        DailyMission(id: "diskmap", title: "Veja o mapa do disco", symbol: "building.2.fill", xp: 40),
+        DailyMission(id: "monitor", title: "Confira o Desempenho", symbol: "gauge.with.dots.needle.67percent", xp: 40),
+        DailyMission(id: "crossdupes", title: "Procure cópias em Pesados & Clones", symbol: "doc.on.doc.fill", xp: 60),
+        DailyMission(id: "workshop", title: "Passe na Manutenção", symbol: "wrench.and.screwdriver.fill", xp: 40),
         DailyMission(id: "turbo", title: "Use o Turbo de um botão", symbol: "speedometer", xp: 60),
     ]
 
@@ -177,8 +175,7 @@ final class GameStore: ObservableObject {
             counts = false
             switch section {
             case .monitor: ids = ["monitor"]
-            case .workshop: ids = ["workshop"]
-            case .diskmap: ids = ["diskmap"]
+            case .maintenance: ids = ["workshop"]
             default: ids = []
             }
         }
@@ -246,7 +243,6 @@ final class GameStore: ObservableObject {
             list.append(ChestPrize(id: "color." + c.rawValue, title: "Lataria " + c.label, symbol: "paintpalette.fill"))
         }
         list.append(ChestPrize(id: "tool.cockpit", title: "Modo Cockpit", symbol: "airplane"))
-        list.append(ChestPrize(id: "tool.city", title: "Cidade 3D do disco", symbol: "building.2.fill"))
         return list
     }
 

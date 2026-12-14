@@ -47,6 +47,10 @@ final class MonitorStore: ObservableObject {
         }
     }
 
+    func sampleOnce() {
+        tick()
+    }
+
     func stop() {
         timer?.invalidate()
         timer = nil
@@ -177,30 +181,47 @@ final class MonitorStore: ObservableObject {
     func clearAlerts() { alerts.removeAll() }
 }
 
-// MARK: - Tela
+// MARK: - Painel de Desempenho em Grade (F4)
 
 struct MonitorView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var store: MonitorStore
+    @EnvironmentObject var advisor: PerformanceAdvisor
     @State private var sortByCPU = false
 
     var body: some View {
         let theme = app.theme
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
                 HStack {
-                    ScreenHeader(theme: theme, title: "Monitor ao Vivo", subtitle: "Processador, memória, disco e internet em tempo real", symbol: "waveform.path.ecg")
-                    AIAskButton(theme: theme, title: "IA: por que está lento?") { AIPrompts.performance(store, app: app) }
+                    ScreenHeader(
+                        theme: theme,
+                        title: "Desempenho",
+                        subtitle: "O que está pesando no seu Mac agora",
+                        symbol: "gauge.with.dots.needle.67percent"
+                    )
+                    Spacer()
+                    Button {
+                        SoundFX.shared.play(.click)
+                        withAnimation { app.showTurbo = true }
+                    } label: {
+                        Label("Alívio Turbo", systemImage: "bolt.fill")
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
                 }
 
+                // 4 caixinhas de status em grade
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
-                    gauge(theme, "PROCESSADOR", "\(Int(store.cpu))%", store.cpuHistory, theme.primary)
-                    gauge(theme, "MEMÓRIA", "\(formatBytes(store.memoryUsed)) de \(formatBytes(store.memoryTotal))", store.memHistory, theme.secondary)
-                    gauge(theme, "INTERNET", "↓ \(speed(store.netIn))  ↑ \(speed(store.netOut))", store.netHistory, theme.accent)
+                    metricBox(theme, title: "PROCESSADOR", value: "\(Int(store.cpu))%", subtitle: store.cpu > 75 ? "Pesado agora" : "Tranquilo", symbol: "cpu", history: store.cpuHistory, color: store.cpu > 75 ? theme.danger : theme.primary)
+                    metricBox(theme, title: "MEMÓRIA RAM", value: "\(Int((store.memoryFraction * 100).rounded()))%", subtitle: "\(formatBytes(store.memoryUsed)) de \(formatBytes(store.memoryTotal))", symbol: "memorychip", history: store.memHistory, color: store.memoryFraction > 0.8 ? theme.danger : theme.secondary)
+                    metricBox(theme, title: "INTERNET", value: "↓ \(speed(store.netIn))", subtitle: "↑ \(speed(store.netOut))", symbol: "network", history: store.netHistory, color: theme.accent)
                     if let v = app.selectedVolume {
-                        gauge(theme, "DISCO \(v.name.uppercased())", "\(formatBytes(v.free)) livres", Array(repeating: 1 - v.freeFraction, count: 60), theme.danger)
+                        metricBox(theme, title: "DISCO LIVRE", value: formatBytes(v.free), subtitle: "de \(formatBytes(v.total))", symbol: "internaldrive.fill", history: Array(repeating: 1 - v.freeFraction, count: 30), color: v.freeFraction < 0.15 ? theme.danger : theme.primary)
                     }
                 }
+
+                // Sugestões automáticas de performance (observador IA)
+                AISuggestionsStrip()
 
                 if !store.alerts.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -213,47 +234,77 @@ struct MonitorView: View {
                             Text(alert).font(.mono(11)).foregroundColor(theme.text)
                         }
                     }
-                    .padding(12)
-                    .neonPanel(theme, color: theme.danger)
+                    .padding(14)
+                    .vintagePanel(theme, color: theme.danger, lit: true)
                 }
 
-                HStack {
-                    Text("APPS ABERTOS").font(.mono(12, .bold)).foregroundColor(theme.dim)
-                    Spacer()
+                // Cabeçalho dos apps em grade
+                HStack(spacing: 10) {
+                    PanelLED(color: theme.secondary, on: true)
+                    Text("APPS ABERTOS AGORA").font(.mono(11, .black)).foregroundColor(theme.dim)
+                    Rectangle().fill(theme.dim.opacity(0.25)).frame(height: 1)
                     Picker("", selection: $sortByCPU) {
-                        Text("Por memória").tag(false)
-                        Text("Por processador").tag(true)
+                        Text("Mais memória").tag(false)
+                        Text("Mais CPU").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 260)
+                    .frame(width: 240)
                 }
 
                 let apps = sortByCPU ? store.apps.sorted { $0.cpu > $1.cpu } : store.apps
-                ForEach(apps) { usage in
-                    HStack(spacing: 12) {
-                        if let icon = usage.icon {
-                            Image(nsImage: icon).resizable().frame(width: 26, height: 26)
-                        }
-                        Text(usage.name).font(.mono(12, .bold)).foregroundColor(theme.text).lineLimit(1)
-                        Spacer()
-                        meter(theme, value: min(1, usage.cpu / 100), label: "\(Int(usage.cpu))% CPU", color: usage.cpu > 85 ? theme.danger : theme.primary)
-                        meter(theme, value: min(1, Double(usage.memory) / Double(max(1, store.memoryTotal)) * 4), label: formatBytes(usage.memory), color: usage.memory > 4 * 1_073_741_824 ? theme.danger : theme.secondary)
-                        if usage.app.bundleIdentifier != Bundle.main.bundleIdentifier {
-                            Button("Fechar") { store.quit(usage, force: false) }
-                                .buttonStyle(NeonButtonStyle(color: theme.accent))
-                            Button("Forçar") { store.quit(usage, force: true) }
-                                .buttonStyle(NeonButtonStyle(color: theme.danger))
-                                .help("Fecha na hora, sem salvar. Use só se o app travou.")
-                        }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 14)], spacing: 14) {
+                    ForEach(apps) { usage in
+                        appCard(theme, usage)
                     }
-                    .padding(10)
-                    .neonPanel(theme, color: theme.dim, glow: false)
                 }
             }
             .padding(26)
         }
-        .onAppear { store.start() }
+        .onAppear {
+            store.start()
+            advisor.observe(forceAI: false)
+        }
         .onDisappear { store.stop() }
+    }
+
+    private func appCard(_ theme: Theme, _ usage: AppUsage) -> some View {
+        let heavy = usage.memory > 2_000_000_000 || usage.cpu > 60
+        let cardColor = heavy ? theme.danger : theme.primary
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                if let icon = usage.icon {
+                    Image(nsImage: icon).resizable().frame(width: 38, height: 38)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(usage.name)
+                        .font(.mono(13, .black)).foregroundColor(theme.text).lineLimit(1)
+                    if heavy {
+                        Pill("PESADO", color: theme.danger)
+                    } else {
+                        Text("Normal").font(.mono(10)).foregroundColor(theme.dim)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 14) {
+                meter(theme, value: min(1, Double(usage.memory) / Double(max(1, store.memoryTotal)) * 4), label: "RAM · \(formatBytes(usage.memory))", color: usage.memory > 3 * 1_073_741_824 ? theme.danger : theme.secondary)
+                meter(theme, value: min(1, usage.cpu / 100), label: "CPU · \(Int(usage.cpu))%", color: usage.cpu > 75 ? theme.danger : theme.primary)
+            }
+
+            if usage.app.bundleIdentifier != Bundle.main.bundleIdentifier {
+                HStack(spacing: 8) {
+                    Button("Fechar") { store.quit(usage, force: false) }
+                        .buttonStyle(NeonButtonStyle(color: theme.accent))
+                    Button("Forçar") { store.quit(usage, force: true) }
+                        .buttonStyle(NeonButtonStyle(color: theme.danger))
+                        .help("Fecha na hora sem salvar (use só se travou).")
+                    Spacer()
+                }
+            }
+        }
+        .padding(14)
+        .vintagePanel(theme, color: cardColor, lit: heavy)
     }
 
     private func speed(_ bytesPerSecond: Double) -> String {
@@ -261,29 +312,35 @@ struct MonitorView: View {
     }
 
     private func meter(_ theme: Theme, value: Double, label: String, color: Color) -> some View {
-        VStack(alignment: .trailing, spacing: 3) {
-            Text(label).font(.mono(10, .bold)).foregroundColor(theme.text)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.mono(10, .bold)).foregroundColor(theme.text).lineLimit(1)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(theme.dim.opacity(0.25))
-                    Capsule().fill(color).frame(width: max(3, geo.size.width * CGFloat(value)))
+                    Capsule().fill(color).frame(width: max(4, geo.size.width * CGFloat(value)))
                         .neonGlow(color, radius: 3)
                 }
             }
-            .frame(height: 5)
+            .frame(height: 6)
         }
-        .frame(width: 110)
+        .frame(maxWidth: .infinity)
     }
 
-    private func gauge(_ theme: Theme, _ title: String, _ value: String, _ history: [Double], _ color: Color) -> some View {
+    private func metricBox(_ theme: Theme, title: String, value: String, subtitle: String, symbol: String, history: [Double], color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.mono(10, .bold)).foregroundColor(theme.dim)
-            Text(value).font(.mono(15, .black)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundColor(color)
+                Text(title).font(.mono(10, .black)).foregroundColor(theme.dim)
+                Spacer()
+                PanelLED(color: color, on: true)
+            }
+            Text(value).font(.mono(20, .black)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            Text(subtitle).font(.mono(10)).foregroundColor(theme.dim).lineLimit(1)
             Sparkline(values: history, color: color)
-                .frame(height: 54)
+                .frame(height: 36)
         }
         .padding(14)
-        .neonPanel(theme, color: color)
+        .vintagePanel(theme, color: color)
     }
 }
 

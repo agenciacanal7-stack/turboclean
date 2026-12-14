@@ -450,7 +450,7 @@ struct ArcadeView: View {
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
                     ScreenHeader(theme: theme, title: "Fliperama", subtitle: "Missões, baús, recordes, temporada e conquistas", symbol: "gamecontroller.fill")
-                    HelpButton(theme: theme, text: "Cada limpeza, organização ou desinstalação dá XP. Juntando XP você sobe de patente: Recruta, Cadete, Piloto, Hacker, Capitão, Comandante e Lenda Turbo.\nCada patente libera coisas: vozes (Cadu no nível 2, Faber no 3, Jeff no 4), o Cockpit (nível 2), a Cidade 3D (nível 3), roupas e cores do robô.\nMissões do dia e ofensiva (dias seguidos) dão XP e baús. Baús dão prêmios surpresa.\nO placar guarda suas 10 maiores limpezas com suas iniciais. A temporada muda todo mês e dá medalha.")
+                    HelpButton(theme: theme, text: "Cada limpeza, organização ou desinstalação dá XP. Juntando XP você sobe de patente: Recruta, Cadete, Piloto, Hacker, Capitão, Comandante e Lenda Turbo.\nCada patente libera coisas: vozes (Cadu no nível 2, Faber no 3, Jeff no 4), o Cockpit (nível 2), roupas e cores do robô.\nMissões do dia e ofensiva (dias seguidos) dão XP e baús. Baús dão prêmios surpresa.\nO placar guarda suas 10 maiores limpezas com suas iniciais. A temporada muda todo mês e dá medalha.")
                 }
 
                 GamePanels(theme: theme)
@@ -459,7 +459,6 @@ struct ArcadeView: View {
                 sectionTitle(theme, "lock.open", "DESBLOQUEIOS POR PATENTE")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                     unlockTile(theme, "airplane", "Modo Cockpit", Unlocks.cockpit, "Nível \(Unlocks.cockpitLevel)")
-                    unlockTile(theme, "building.2.fill", "Cidade 3D", Unlocks.city, "Nível \(Unlocks.cityLevel)")
                     ForEach([VoiceChoice.cadu, .faber, .jeff]) { v in
                         unlockTile(theme, "waveform", "Voz \(v.name)", Unlocks.voice(v), "Nível \(Unlocks.voiceLevel(v))")
                     }
