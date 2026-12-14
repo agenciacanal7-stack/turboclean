@@ -45,7 +45,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         ("LIMPAR", [.clean, .large, .uninstaller]),
         ("ORGANIZAR", [.organizer, .move]),
         ("DESEMPENHO", [.monitor, .maintenance]),
-        ("SISTEMA", [.arcade, .history, .settings]),
+        ("DIVERSÃO", [.arcade]),
     ]
 }
 

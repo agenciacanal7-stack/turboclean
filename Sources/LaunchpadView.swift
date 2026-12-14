@@ -33,13 +33,13 @@ struct TurboLogoBadge: View {
             RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
                 .stroke(theme.primary.opacity(0.45), lineWidth: 1.2)
         )
-        .shadow(color: theme.primary.opacity(0.45), radius: 8)
+        .shadow(color: theme.primary.opacity(0.4), radius: 8)
     }
 }
 
-// MARK: - Peças do visual "Arcade Vintage"
+// MARK: - Peças do visual "Arcade Vintage" refinado
 
-/// Painel de console antigo: moldura com chanfro, parafusos nos cantos e brilho suave.
+/// Painel de console antigo: moldura com chanfro, parafusos sutis nos cantos e brilho suave.
 struct VintagePanel: ViewModifier {
     let theme: Theme
     var color: Color? = nil
@@ -54,15 +54,15 @@ struct VintagePanel: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(LinearGradient(colors: [Color.white.opacity(0.16), Color.black.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 2)
+                    .stroke(LinearGradient(colors: [Color.white.opacity(0.14), Color.black.opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 1.8)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .inset(by: 4)
-                    .stroke(c.opacity(lit ? 0.85 : 0.35), lineWidth: lit ? 2 : 1)
+                    .inset(by: 3.5)
+                    .stroke(c.opacity(lit ? 0.8 : 0.28), lineWidth: lit ? 1.8 : 1)
             )
             .overlay(Screws(theme: theme).padding(9))
-            .shadow(color: lit ? c.opacity(0.5) : Color.black.opacity(0.45), radius: lit ? 14 : 7, y: lit ? 0 : 4)
+            .shadow(color: lit ? c.opacity(0.42) : Color.black.opacity(0.4), radius: lit ? 14 : 6, y: lit ? 0 : 3)
     }
 }
 
@@ -72,7 +72,7 @@ extension View {
     }
 }
 
-/// Parafusinhos nos 4 cantos.
+/// Parafusinhos sutis nos 4 cantos.
 struct Screws: View {
     let theme: Theme
     var body: some View {
@@ -85,10 +85,10 @@ struct Screws: View {
     }
     private var screw: some View {
         ZStack {
-            Circle().fill(LinearGradient(colors: [theme.dim.opacity(0.9), theme.dim.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            Rectangle().fill(theme.background.opacity(0.8)).frame(width: 5, height: 1.2).rotationEffect(.degrees(35))
+            Circle().fill(LinearGradient(colors: [theme.dim.opacity(0.75), theme.dim.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            Rectangle().fill(theme.background.opacity(0.75)).frame(width: 4.5, height: 1).rotationEffect(.degrees(35))
         }
-        .frame(width: 7, height: 7)
+        .frame(width: 6, height: 6)
     }
 }
 
@@ -98,16 +98,15 @@ struct Keycap: View {
     let label: String
     var body: some View {
         Text(label)
-            .font(.mono(11, .black))
-            .foregroundColor(theme.text)
-            .frame(minWidth: 22, minHeight: 22)
+            .font(.arcade(10, .heavy))
+            .foregroundColor(theme.dim)
+            .frame(minWidth: 20, minHeight: 20)
             .padding(.horizontal, 3)
             .background(
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(LinearGradient(colors: [theme.dim.opacity(0.55), theme.panel], startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(LinearGradient(colors: [theme.dim.opacity(0.32), theme.panel], startPoint: .top, endPoint: .bottom))
             )
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.black.opacity(0.5), lineWidth: 1))
-            .shadow(color: .black.opacity(0.6), radius: 0, y: 2)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.45), lineWidth: 1))
     }
 }
 
@@ -118,42 +117,42 @@ struct PanelLED: View {
     var body: some View {
         Circle()
             .fill(on ? color : color.opacity(0.2))
-            .frame(width: 9, height: 9)
+            .frame(width: 8, height: 8)
             .overlay(Circle().stroke(Color.black.opacity(0.4), lineWidth: 1))
             .shadow(color: on ? color : .clear, radius: 5)
     }
 }
 
-/// Ícone grande dentro de uma "telinha de tubo".
+/// Ícone dentro de uma "telinha de tubo" vintage.
 struct CRTIcon: View {
     let theme: Theme
     let symbol: String
     let color: Color
-    var size: CGFloat = 74
+    var size: CGFloat = 68
     var lit = false
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(RadialGradient(colors: [color.opacity(lit ? 0.42 : 0.26), theme.background], center: .center, startRadius: 2, endRadius: size * 0.7))
-            ScanlinesOverlay().clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)).opacity(0.6)
+                .fill(RadialGradient(colors: [color.opacity(lit ? 0.38 : 0.22), theme.background], center: .center, startRadius: 2, endRadius: size * 0.72))
+            ScanlinesOverlay().clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)).opacity(0.45)
             Image(systemName: symbol)
                 .font(.system(size: size * 0.46, weight: .bold))
                 .foregroundColor(color)
-                .shadow(color: color.opacity(0.9), radius: lit ? 12 : 6)
+                .shadow(color: color.opacity(0.85), radius: lit ? 12 : 5)
             RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .stroke(LinearGradient(colors: [Color.black.opacity(0.7), Color.white.opacity(0.12)], startPoint: .top, endPoint: .bottom), lineWidth: 2.5)
+                .stroke(LinearGradient(colors: [Color.black.opacity(0.65), Color.white.opacity(0.12)], startPoint: .top, endPoint: .bottom), lineWidth: 2)
         }
         .frame(width: size, height: size)
     }
 }
 
-/// Caixinha de ferramenta em grade: ícone grande, nome claro e 1 linha curta.
+/// Caixinha sutil de ferramenta secundária: só ícone + título curto + botão "?" de dúvida (zero poluição de texto).
 struct VintageTile: View {
     let theme: Theme
     let number: Int
     let title: String
-    let subtitle: String
+    let helpText: String
     let symbol: String
     let color: Color
     var badge: String? = nil
@@ -161,53 +160,50 @@ struct VintageTile: View {
     @State private var hover = false
 
     var body: some View {
-        Button {
-            SoundFX.shared.play(.click)
-            action()
-        } label: {
-            VStack(spacing: 10) {
-                CRTIcon(theme: theme, symbol: symbol, color: color, size: 72, lit: hover)
-                Text(title)
-                    .font(.mono(15, .black))
-                    .foregroundColor(theme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text(subtitle)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(theme.dim)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .padding(.top, 20).padding(.bottom, 16).padding(.horizontal, 14)
-            .frame(maxWidth: .infinity)
-            .vintagePanel(theme, color: color, lit: hover)
-            .overlay(alignment: .topLeading) { Keycap(theme: theme, label: "\(number)").padding(13) }
-            .overlay(alignment: .topTrailing) {
-                HStack(spacing: 6) {
-                    if let badge {
-                        Text(badge).font(.mono(9, .black)).foregroundColor(theme.background)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Capsule().fill(color))
-                    }
-                    PanelLED(color: color, on: hover || badge != nil)
+        ZStack(alignment: .topTrailing) {
+            Button {
+                SoundFX.shared.play(.click)
+                action()
+            } label: {
+                VStack(spacing: 10) {
+                    CRTIcon(theme: theme, symbol: symbol, color: color, size: 58, lit: hover)
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundColor(theme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .padding(14)
+                .padding(.top, 22).padding(.bottom, 16).padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .vintagePanel(theme, color: color, lit: hover)
+                .overlay(alignment: .topLeading) { Keycap(theme: theme, label: "\(number)").padding(12) }
+                .scaleEffect(hover ? 1.025 : 1)
+                .contentShape(Rectangle())
             }
-            .scaleEffect(hover ? 1.025 : 1)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: [])
+            .onHover { h in
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.78)) { hover = h }
+                if h { SoundFX.shared.play(.hover, minInterval: 0.08) }
+            }
+
+            // Botão "?" discreto no canto superior direito para tirar dúvidas sem poluir o card
+            HStack(spacing: 6) {
+                if let badge {
+                    Text(badge)
+                        .font(.arcade(9, .heavy))
+                        .foregroundColor(theme.background)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(color))
+                }
+                HelpButton(theme: theme, text: helpText, compact: true)
+            }
+            .padding(11)
         }
-        .buttonStyle(.plain)
-        .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: [])
-        .onHover { h in
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.78)) { hover = h }
-            if h { SoundFX.shared.play(.hover, minInterval: 0.08) }
-        }
-        .help("\(title) — \(subtitle) (tecla \(number))")
     }
 }
 
-// MARK: - Tela Inicial Unificada (v5.0: limpa, em grade, foco para TDAH)
+// MARK: - Tela Inicial v5.1 (Foco gigante em "Fazer a Limpeza" + resto sutil e limpo)
 
 struct LaunchpadView: View {
     @EnvironmentObject var app: AppState
@@ -216,6 +212,7 @@ struct LaunchpadView: View {
     @EnvironmentObject var advisor: PerformanceAdvisor
     @ObservedObject private var updater = UpdateManager.shared
     @AppStorage("lightEffects") private var calmMode = false
+    @State private var heroHover = false
 
     private var junk: Int64? {
         cleaner.scannedVolumeID == app.selectedVolume?.id && !cleaner.isScanning && !cleaner.results.isEmpty ? cleaner.totalSize : nil
@@ -230,37 +227,29 @@ struct LaunchpadView: View {
             VStack(alignment: .leading, spacing: 22) {
                 header(theme)
 
-                // Bloco 1: Saúde do Mac em 1 olhar (3 caixinhas em grade)
-                statusGrid(theme, volume: volume, score: score)
+                // DESTAQUE PRINCIPAL: Botão / ícone GRANDÃO para "Fazer a Limpeza"
+                heroCleanCard(theme, volume: volume, score: score)
 
-                // Bloco 2: Radar automático de performance (IA Gemini observa sozinha)
+                // Barra de status compacta e sutil (3 números em 1 linha, sem ocupar meia tela)
+                compactStatusBar(theme, volume: volume, score: score)
+
+                // Radar automático de performance (IA Gemini observa sozinha)
                 AISuggestionsStrip()
 
-                // Bloco 3: Grade principal de ferramentas (8 caixinhas limpas, teclas 1 a 8)
-                HStack(spacing: 10) {
-                    PanelLED(color: theme.primary, on: true)
-                    Text("FERRAMENTAS")
-                        .font(.mono(11, .black)).foregroundColor(theme.dim)
-                    Rectangle().fill(theme.dim.opacity(0.25)).frame(height: 1)
-                    Text("teclas 1 a 8").font(.mono(10)).foregroundColor(theme.dim)
+                // Ferramentas secundárias mais sutis em grade limpa (só ícone + nome + "?")
+                HStack(spacing: 8) {
+                    Text("Outras ferramentas")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundColor(theme.dim)
+                    HelpButton(theme: theme, text: "Atalhos extras do TurboClean. Clique no '?' de qualquer caixinha se quiser lembrar o que ela faz.", compact: true)
+                    Rectangle().fill(theme.dim.opacity(0.2)).frame(height: 1)
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
-                    VintageTile(
-                        theme: theme, number: 1,
-                        title: "LIMPEZA", subtitle: "Tira lixo e caches",
-                        symbol: "sparkles", color: theme.primary,
-                        badge: junk.flatMap { $0 > 500_000_000 ? formatBytes($0) : nil }
-                    ) {
-                        app.section = .clean
-                        if cleaner.results.isEmpty && !cleaner.isBusy {
-                            cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
-                        }
-                    }
-
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 14)], spacing: 14) {
                     VintageTile(
                         theme: theme, number: 2,
-                        title: "TURBO", subtitle: "Alívio em 1 clique",
+                        title: "Turbo",
+                        helpText: "Limpeza rápida em 1 clique: fecha apps pesados que você escolher e limpa caches seguros.",
                         symbol: "bolt.fill", color: theme.secondary
                     ) {
                         withAnimation { app.showTurbo = true }
@@ -268,7 +257,8 @@ struct LaunchpadView: View {
 
                     VintageTile(
                         theme: theme, number: 3,
-                        title: "PESADOS & CLONES", subtitle: "Grandes, cópias e fotos",
+                        title: "Pesados & Clones",
+                        helpText: "Acha arquivos gigantes, cópias idênticas, fotos parecidas e arquivos repetidos entre HDs.",
                         symbol: "doc.on.doc.fill", color: theme.primary
                     ) {
                         app.section = .large
@@ -276,7 +266,8 @@ struct LaunchpadView: View {
 
                     VintageTile(
                         theme: theme, number: 4,
-                        title: "ORGANIZAR", subtitle: "Arruma pastas soltas",
+                        title: "Organizar",
+                        helpText: "Arruma pastas bagunçadas (como Downloads) separando por tipo, data ou assunto. Dá para desfazer.",
                         symbol: "folder.badge.gearshape", color: theme.secondary
                     ) {
                         app.section = .organizer
@@ -284,7 +275,8 @@ struct LaunchpadView: View {
 
                     VintageTile(
                         theme: theme, number: 5,
-                        title: "MUDANÇA HD", subtitle: "Move pastas pro HD",
+                        title: "Mudança HD",
+                        helpText: "Move pastas grandes do Mac para um HD externo com conferência automática de segurança.",
                         symbol: "shippingbox.fill", color: theme.accent
                     ) {
                         app.section = .move
@@ -292,7 +284,8 @@ struct LaunchpadView: View {
 
                     VintageTile(
                         theme: theme, number: 6,
-                        title: "DESINSTALAR", subtitle: "Remove apps e restos",
+                        title: "Desinstalar",
+                        helpText: "Remove aplicativos que você não usa junto com os restos escondidos que eles deixam para trás.",
                         symbol: "xmark.app.fill", color: theme.danger
                     ) {
                         app.section = .uninstaller
@@ -300,7 +293,8 @@ struct LaunchpadView: View {
 
                     VintageTile(
                         theme: theme, number: 7,
-                        title: "DESEMPENHO", subtitle: "O que pesa agora",
+                        title: "Desempenho",
+                        helpText: "Mostra o que está pesando no seu Mac agora (memória e processador) com botão direto para fechar.",
                         symbol: "gauge.with.dots.needle.67percent", color: theme.secondary
                     ) {
                         app.section = .monitor
@@ -308,15 +302,25 @@ struct LaunchpadView: View {
 
                     VintageTile(
                         theme: theme, number: 8,
-                        title: "MANUTENÇÃO", subtitle: "Início, disco e oficina",
+                        title: "Manutenção",
+                        helpText: "Reúne o que liga junto com o Mac, a saúde do disco, a Oficina e o Modo Mac Novo.",
                         symbol: "wrench.and.screwdriver.fill", color: theme.accent
                     ) {
                         app.section = .maintenance
                     }
+
+                    VintageTile(
+                        theme: theme, number: 9,
+                        title: "Fliperama",
+                        helpText: "Suas conquistas, missões diárias, baús de prêmios, skins e personalização do robô.",
+                        symbol: "gamecontroller.fill", color: theme.primary
+                    ) {
+                        app.section = .arcade
+                    }
                 }
             }
             .padding(26)
-            .frame(maxWidth: 1280)
+            .frame(maxWidth: 1220)
             .frame(maxWidth: .infinity)
         }
         .onAppear {
@@ -327,25 +331,25 @@ struct LaunchpadView: View {
 
     private func header(_ theme: Theme) -> some View {
         HStack(alignment: .center, spacing: 14) {
-            TurboLogoBadge(theme: theme, size: 54)
-            VStack(alignment: .leading, spacing: 3) {
+            TurboLogoBadge(theme: theme, size: 52)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    (Text("TURBO").foregroundColor(theme.primary) + Text("CLEAN").foregroundColor(theme.secondary))
-                        .font(.mono(30, .black))
-                        .shadow(color: theme.primary.opacity(0.5), radius: 6)
+                    (Text("Turbo").foregroundColor(theme.primary) + Text("Clean").foregroundColor(theme.secondary))
+                        .font(.system(size: 30, weight: .heavy, design: .rounded))
                     Text("v\(updater.currentVersion)")
-                        .font(.mono(10, .black)).foregroundColor(theme.background)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(theme.accent))
+                        .font(.arcade(10, .bold)).foregroundColor(theme.background)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(theme.accent))
                 }
                 Text(greeting)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundColor(theme.dim)
             }
             Spacer()
             Toggle(isOn: $calmMode) {
                 Label("Modo calmo", systemImage: "leaf.fill")
-                    .font(.mono(11, .bold)).foregroundColor(theme.text)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(theme.text)
             }
             .toggleStyle(.switch)
             .help("Menos animação e brilho na tela.")
@@ -354,73 +358,137 @@ struct LaunchpadView: View {
                 SoundFX.shared.play(.click)
                 app.section = .settings
             } label: {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 18, weight: .bold))
+                Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .bold))
             }
             .buttonStyle(NeonButtonStyle(color: theme.dim))
             .help("Ajustes")
         }
     }
 
-    private func statusGrid(_ theme: Theme, volume: VolumeInfo?, score: Double) -> some View {
-        let scoreColor: Color = score >= 85 ? theme.secondary : (score >= 65 ? theme.primary : theme.danger)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 14)], spacing: 14) {
-            // Card 1: Saúde
-            HStack(spacing: 14) {
-                CRTIcon(theme: theme, symbol: "heart.fill", color: scoreColor, size: 52, lit: true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("SAÚDE DO MAC").font(.mono(10, .bold)).foregroundColor(theme.dim)
-                    Text("\(Int(score))% · \(healthLabel(score))")
-                        .font(.mono(15, .black)).foregroundColor(scoreColor).lineLimit(1).minimumScaleFactor(0.75)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            .vintagePanel(theme, color: scoreColor, lit: true)
+    /// Hero principal: ícone GIGANTE de "Fazer a Limpeza" como coração do aplicativo.
+    private func heroCleanCard(_ theme: Theme, volume: VolumeInfo?, score: Double) -> some View {
+        let heroColor: Color = (volume?.freeFraction ?? 1) < 0.15 ? theme.danger : theme.primary
+        let statusLine: String = {
+            if cleaner.isScanning { return "Analisando seu Mac agora…" }
+            if let j = junk, j > 500_000_000 { return "\(formatBytes(j)) de lixo pronto para revisar e limpar" }
+            if let v = volume { return "\(formatBytes(v.free)) livres no Mac · clique para analisar" }
+            return "Clique para analisar e deixar o Mac leve"
+        }()
 
-            // Card 2: Disco livre
-            HStack(spacing: 14) {
-                let freeFrac = volume?.freeFraction ?? 1
-                let diskColor = freeFrac < 0.15 ? theme.danger : theme.primary
-                CRTIcon(theme: theme, symbol: "internaldrive.fill", color: diskColor, size: 52)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("ESPAÇO LIVRE").font(.mono(10, .bold)).foregroundColor(theme.dim)
-                    if let v = volume {
-                        Text(formatBytes(v.free))
-                            .font(.mono(18, .black)).foregroundColor(theme.text)
-                        Text("de \(formatBytes(v.total))")
-                            .font(.mono(10)).foregroundColor(theme.dim)
-                    } else {
-                        Text("—").font(.mono(18, .black)).foregroundColor(theme.text)
+        return Button {
+            SoundFX.shared.play(.whoosh)
+            app.section = .clean
+            if cleaner.results.isEmpty && !cleaner.isBusy {
+                cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
+            }
+        } label: {
+            HStack(spacing: 24) {
+                // Ícone GRANDÃO central de limpeza
+                ZStack {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(
+                            RadialGradient(
+                                colors: [heroColor.opacity(heroHover ? 0.48 : 0.30), theme.background],
+                                center: .center,
+                                startRadius: 6,
+                                endRadius: 72
+                            )
+                        )
+                    ScanlinesOverlay()
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .opacity(0.4)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 58, weight: .heavy))
+                        .foregroundColor(heroColor)
+                        .shadow(color: heroColor.opacity(0.95), radius: heroHover ? 18 : 10)
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(heroColor.opacity(heroHover ? 0.95 : 0.6), lineWidth: 2.5)
+                }
+                .frame(width: 118, height: 118)
+                .scaleEffect(heroHover ? 1.04 : 1)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        PanelLED(color: heroColor, on: true)
+                        Text("PRINCIPAL")
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .foregroundColor(heroColor)
+                        Keycap(theme: theme, label: "1")
                     }
+                    Text("Fazer a Limpeza")
+                        .font(.system(size: 34, weight: .heavy, design: .rounded))
+                        .foregroundColor(theme.text)
+                    Text(statusLine)
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .foregroundColor(theme.dim)
                 }
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            .vintagePanel(theme, color: theme.primary)
 
-            // Card 3: Memória agora
-            HStack(spacing: 14) {
-                let memColor = monitor.memoryFraction > 0.8 ? theme.danger : theme.secondary
-                CRTIcon(theme: theme, symbol: "memorychip", color: memColor, size: 52)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("MEMÓRIA AGORA").font(.mono(10, .bold)).foregroundColor(theme.dim)
-                    Text("\(Int((monitor.memoryFraction * 100).rounded()))% em uso")
-                        .font(.mono(17, .black)).foregroundColor(theme.text)
-                    Text("CPU \(Int(monitor.cpu))%")
-                        .font(.mono(10)).foregroundColor(theme.dim)
+                Spacer(minLength: 12)
+
+                VStack(alignment: .trailing, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text(junk != nil ? "Revisar e limpar" : "Bora limpar")
+                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                        Image(systemName: "arrow.right.circle.fill")
+                            .font(.system(size: 20, weight: .bold))
+                    }
+                    .foregroundColor(Color.black)
+                    .padding(.horizontal, 22).padding(.vertical, 14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(LinearGradient(colors: [heroColor, heroColor.opacity(0.82)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .shadow(color: heroColor.opacity(0.65), radius: heroHover ? 16 : 10)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(16)
-            .vintagePanel(theme, color: theme.secondary)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .vintagePanel(theme, color: heroColor, lit: true)
+            .scaleEffect(heroHover ? 1.01 : 1)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .keyboardShortcut("1", modifiers: [])
+        .onHover { h in
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) { heroHover = h }
+            if h { SoundFX.shared.play(.hover, minInterval: 0.08) }
+        }
+    }
+
+    /// Barra compacta e discreta com os 3 indicadores essenciais.
+    private func compactStatusBar(_ theme: Theme, volume: VolumeInfo?, score: Double) -> some View {
+        let scoreColor: Color = score >= 85 ? theme.secondary : (score >= 65 ? theme.primary : theme.danger)
+        return HStack(spacing: 12) {
+            miniMetric(theme, symbol: "heart.fill", label: "Saúde", value: "\(Int(score))% · \(healthLabel(score))", color: scoreColor)
+            if let v = volume {
+                miniMetric(theme, symbol: "internaldrive.fill", label: "Espaço livre", value: formatBytes(v.free), color: v.freeFraction < 0.15 ? theme.danger : theme.primary)
+            }
+            miniMetric(theme, symbol: "memorychip", label: "Memória", value: "\(Int((monitor.memoryFraction * 100).rounded()))% · CPU \(Int(monitor.cpu))%", color: monitor.memoryFraction > 0.8 ? theme.danger : theme.secondary)
+        }
+    }
+
+    private func miniMetric(_ theme: Theme, symbol: String, label: String, value: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundColor(theme.dim)
+                Text(value).font(.arcade(13, .bold)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.panel.opacity(0.65)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(color.opacity(0.25), lineWidth: 1))
     }
 
     private var greeting: String {
         let h = Calendar.current.component(.hour, from: Date())
         switch h {
         case 5..<12: return "Bom dia, Micael! Uma coisa de cada vez."
-        case 12..<18: return "Boa tarde, Micael! Tudo organizado no seu lugar."
+        case 12..<18: return "Boa tarde, Micael! Tudo no seu devido lugar."
         default: return "Boa noite, Micael! Mac sob controle."
         }
     }

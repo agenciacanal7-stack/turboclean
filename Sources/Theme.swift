@@ -127,7 +127,18 @@ struct Theme {
 // MARK: - Tipografia
 
 extension Font {
+    /// Tipografia principal do TurboClean 5.1: geométrica arredondada, limpa e fácil de ler (pensada para TDAH).
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
+    }
+
+    /// Números e placares com dígitos alinhados (sem pulo de largura).
+    static func arcade(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
+        .system(size: size, weight: weight, design: .rounded).monospacedDigit()
+    }
+
+    /// Fonte de código usada apenas no log técnico.
+    static func code(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
 }
@@ -143,14 +154,20 @@ struct NeonPanel: ViewModifier {
         let c = color ?? theme.primary
         return content
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(theme.panel.opacity(0.92))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [theme.panel.opacity(0.96), theme.background.opacity(0.92)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(c.opacity(0.55), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(c.opacity(glow ? 0.65 : 0.3), lineWidth: glow ? 1.4 : 1)
             )
-            .shadow(color: glow ? c.opacity(0.35) : .clear, radius: 8)
+            .shadow(color: glow ? c.opacity(0.28) : Color.black.opacity(0.35), radius: glow ? 10 : 5, y: 2)
     }
 }
 
@@ -160,7 +177,7 @@ extension View {
     }
 
     func neonGlow(_ color: Color, radius: CGFloat = 6) -> some View {
-        shadow(color: color.opacity(0.8), radius: radius)
+        shadow(color: color.opacity(0.75), radius: radius)
     }
 }
 
@@ -174,20 +191,23 @@ struct NeonButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.mono(big ? 18 : 13, .bold))
-            .textCase(.uppercase)
-            .padding(.horizontal, big ? 26 : 14)
-            .padding(.vertical, big ? 14 : 8)
+            .font(.system(size: big ? 16 : 13, weight: .bold, design: .rounded))
+            .padding(.horizontal, big ? 24 : 14)
+            .padding(.vertical, big ? 13 : 8)
             .foregroundColor(prominent ? Color.black : color)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(prominent ? color : color.opacity(configuration.isPressed ? 0.25 : 0.08))
+                RoundedRectangle(cornerRadius: big ? 13 : 10, style: .continuous)
+                    .fill(
+                        prominent
+                        ? LinearGradient(colors: [color, color.opacity(0.84)], startPoint: .top, endPoint: .bottom)
+                        : LinearGradient(colors: [color.opacity(configuration.isPressed ? 0.28 : 0.12), color.opacity(configuration.isPressed ? 0.18 : 0.05)], startPoint: .top, endPoint: .bottom)
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(color, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: big ? 13 : 10, style: .continuous)
+                    .stroke(color.opacity(prominent ? 0.9 : 0.6), lineWidth: prominent ? 1.5 : 1.2)
             )
-            .shadow(color: color.opacity(isEnabled ? (prominent ? 0.9 : 0.5) : 0), radius: prominent ? 12 : 6)
+            .shadow(color: color.opacity(isEnabled ? (prominent ? 0.6 : 0.25) : 0), radius: prominent ? 12 : 5, y: 2)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(isEnabled ? 1 : 0.35)
             .onChange(of: configuration.isPressed) { pressed in
@@ -654,21 +674,34 @@ struct ScreenHeader: View {
     let title: String
     let subtitle: String
     let symbol: String
+    var helpText: String? = nil
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.system(size: 26, weight: .bold))
-                .foregroundColor(theme.primary)
-                .neonGlow(theme.primary)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.mono(22, .black))
-                    .foregroundColor(theme.text)
-                    .textCase(.uppercase)
-                Text(subtitle)
-                    .font(.mono(12))
-                    .foregroundColor(theme.dim)
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(theme.primary.opacity(0.14))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.primary.opacity(0.45), lineWidth: 1.2))
+                Image(systemName: symbol)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundColor(theme.primary)
+                    .neonGlow(theme.primary, radius: 5)
+            }
+            .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 24, weight: .heavy, design: .rounded))
+                        .foregroundColor(theme.text)
+                    if let helpText {
+                        HelpButton(theme: theme, text: helpText, compact: true)
+                    }
+                }
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundColor(theme.dim)
+                }
             }
             Spacer()
         }

@@ -436,9 +436,31 @@ struct MascotView: View {
 // MARK: - Fliperama (conquistas, skins, placar, ficha de missão)
 
 struct ArcadeView: View {
+    enum ArcadeTab: String, CaseIterable, Identifiable {
+        case play, trophies, garage, card
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .play: return "Missões & Placar"
+            case .trophies: return "Conquistas"
+            case .garage: return "Robô & Skins"
+            case .card: return "Ficha do Mês"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .play: return "gamecontroller.fill"
+            case .trophies: return "trophy.fill"
+            case .garage: return "paintpalette.fill"
+            case .card: return "ticket.fill"
+            }
+        }
+    }
+
     @EnvironmentObject var app: AppState
     @EnvironmentObject var history: HistoryStore
     @EnvironmentObject var achievements: AchievementStore
+    @State private var tab: ArcadeTab = .play
     @State private var monthOffset = 0
     @State private var exportMessage: String?
     @AppStorage("robotOutfit") private var robotOutfit = RobotOutfit.none.rawValue
@@ -447,174 +469,237 @@ struct ArcadeView: View {
     var body: some View {
         let theme = app.theme
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack {
-                    ScreenHeader(theme: theme, title: "Fliperama", subtitle: "Missões, baús, recordes, temporada e conquistas", symbol: "gamecontroller.fill")
-                    HelpButton(theme: theme, text: "Cada limpeza, organização ou desinstalação dá XP. Juntando XP você sobe de patente: Recruta, Cadete, Piloto, Hacker, Capitão, Comandante e Lenda Turbo.\nCada patente libera coisas: vozes (Cadu no nível 2, Faber no 3, Jeff no 4), o Cockpit (nível 2), roupas e cores do robô.\nMissões do dia e ofensiva (dias seguidos) dão XP e baús. Baús dão prêmios surpresa.\nO placar guarda suas 10 maiores limpezas com suas iniciais. A temporada muda todo mês e dá medalha.")
+            VStack(alignment: .leading, spacing: 20) {
+                // MARQUISE DE GABINETE DE FLIPERAMA
+                arcadeMarquee(theme)
+
+                // PLACAR DE MÁQUINA ARCADE (4 caixinhas iluminadas)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], spacing: 12) {
+                    scoreCard(theme, "externaldrive.fill.badge.minus", formatBytes(history.totalFreed), "LIBERADOS", theme.primary)
+                    scoreCard(theme, "sparkles", "\(history.entries.filter { $0.kind == .clean }.count)", "LIMPEZAS", theme.secondary)
+                    scoreCard(theme, "trophy.fill", formatBytes(history.entries.filter { $0.kind != .organize }.map(\.bytes).max() ?? 0), "RECORDE", theme.accent)
+                    scoreCard(theme, "folder.fill", "\(history.filesOrganized)", "ORGANIZADOS", theme.primary)
                 }
 
-                GamePanels(theme: theme)
-
-                // Desbloqueios por patente
-                sectionTitle(theme, "lock.open", "DESBLOQUEIOS POR PATENTE")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                    unlockTile(theme, "airplane", "Modo Cockpit", Unlocks.cockpit, "Nível \(Unlocks.cockpitLevel)")
-                    ForEach([VoiceChoice.cadu, .faber, .jeff]) { v in
-                        unlockTile(theme, "waveform", "Voz \(v.name)", Unlocks.voice(v), "Nível \(Unlocks.voiceLevel(v))")
-                    }
-                }
-
-                // Nível
-                HStack(spacing: 20) {
-                    RobotSprite(theme: theme, mood: .happy, size: 86)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("NÍVEL \(achievements.info.level)").font(.mono(28, .black)).foregroundColor(theme.primary).neonGlow(theme.primary, radius: 6)
-                        XPBar(theme: theme).frame(maxWidth: 420)
+                // BOTÕES DE FICHA / ABAS DO FLIPERAMA
+                HStack(spacing: 10) {
+                    ForEach(ArcadeTab.allCases) { item in
+                        Button {
+                            SoundFX.shared.play(.click)
+                            withAnimation(.easeOut(duration: 0.16)) { tab = item }
+                        } label: {
+                            Label(item.title, systemImage: item.symbol)
+                        }
+                        .buttonStyle(NeonButtonStyle(color: item == .trophies ? theme.secondary : theme.primary, prominent: tab == item))
                     }
                     Spacer()
                 }
-                .padding(18)
-                .neonPanel(theme, glow: true)
 
-                // Placar
-                HStack(spacing: 14) {
-                    scoreCard(theme, "externaldrive.fill.badge.minus", formatBytes(history.totalFreed), "LIBERADOS")
-                    scoreCard(theme, "sparkles", "\(history.entries.filter { $0.kind == .clean }.count)", "LIMPEZAS")
-                    scoreCard(theme, "trophy.fill", formatBytes(history.entries.filter { $0.kind != .organize }.map(\.bytes).max() ?? 0), "RECORDE")
-                    scoreCard(theme, "folder.fill", "\(history.filesOrganized)", "ORGANIZADOS")
-                }
+                switch tab {
+                case .play:
+                    GamePanels(theme: theme)
 
-                // Conquistas
-                sectionTitle(theme, "trophy", "CONQUISTAS \(achievements.unlocked.count)/\(Achievement.allCases.count)")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 12)], spacing: 12) {
-                    ForEach(Achievement.allCases) { a in
-                        let on = achievements.unlocked.contains(a)
-                        VStack(spacing: 8) {
-                            Image(systemName: on ? a.symbol : "lock.fill")
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundColor(on ? theme.secondary : theme.dim.opacity(0.6))
-                                .neonGlow(on ? theme.secondary : .clear, radius: 6)
-                            Text(a.title).font(.mono(10, .bold)).foregroundColor(on ? theme.text : theme.dim)
-                                .multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 92)
-                        .padding(8)
-                        .neonPanel(theme, glow: on)
-                        .opacity(on ? 1 : 0.6)
-                        .help(a.hint + (a.unlocksTheme.map { " Libera a skin \($0.label)." } ?? ""))
-                    }
-                }
-
-                // Skins
-                sectionTitle(theme, "paintpalette", "SKINS")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    ForEach(ThemeKind.allCases) { kind in
-                        SkinTile(kind: kind, current: app.themeKind == kind, locked: !achievements.isUnlocked(kind)) {
-                            SoundFX.shared.play(.whoosh)
-                            withAnimation { app.themeKind = kind }
+                    sectionTitle(theme, "lock.open.fill", "DESBLOQUEIOS DE PATENTE")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], spacing: 12) {
+                        unlockTile(theme, "airplane", "Modo Cockpit", Unlocks.cockpit, "Nível \(Unlocks.cockpitLevel)")
+                        ForEach([VoiceChoice.cadu, .faber, .jeff]) { v in
+                            unlockTile(theme, "waveform", "Voz \(v.name)", Unlocks.voice(v), "Nível \(Unlocks.voiceLevel(v))")
                         }
                     }
-                }
 
-                // Roupas do robô
-                sectionTitle(theme, "tshirt", "GUARDA-ROUPA DO ROBÔ")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 12)], spacing: 12) {
-                    ForEach(RobotOutfit.allCases) { outfit in
-                        let locked = !Unlocks.outfit(outfit)
-                        Button {
-                            guard !locked else { return }
-                            SoundFX.shared.play(.toggle)
-                            robotOutfit = outfit.rawValue
-                        } label: {
-                            VStack(spacing: 6) {
-                                ZStack {
-                                    RobotSprite(theme: theme, mood: .idle, size: 64, outfitOverride: outfit)
+                case .trophies:
+                    sectionTitle(theme, "trophy.fill", "CONQUISTAS (\(achievements.unlocked.count)/\(Achievement.allCases.count))")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12)], spacing: 12) {
+                        ForEach(Achievement.allCases) { a in
+                            let on = achievements.unlocked.contains(a)
+                            ZStack(alignment: .topTrailing) {
+                                VStack(spacing: 8) {
+                                    CRTIcon(theme: theme, symbol: on ? a.symbol : "lock.fill", color: on ? theme.secondary : theme.dim, size: 52, lit: on)
+                                    Text(a.title)
+                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .foregroundColor(on ? theme.text : theme.dim)
+                                        .multilineTextAlignment(.center).lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 112)
+                                .padding(12)
+                                .vintagePanel(theme, color: on ? theme.secondary : theme.dim, lit: on)
+                                .opacity(on ? 1 : 0.65)
+
+                                HelpButton(theme: theme, text: a.hint + (a.unlocksTheme.map { " Libera a skin \($0.label)." } ?? ""), compact: true)
+                                    .padding(8)
+                            }
+                        }
+                    }
+
+                case .garage:
+                    sectionTitle(theme, "paintpalette.fill", "SKINS DO CONSOLE")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], spacing: 12) {
+                        ForEach(ThemeKind.allCases) { kind in
+                            SkinTile(kind: kind, current: app.themeKind == kind, locked: !achievements.isUnlocked(kind)) {
+                                SoundFX.shared.play(.whoosh)
+                                withAnimation { app.themeKind = kind }
+                            }
+                        }
+                    }
+
+                    sectionTitle(theme, "tshirt.fill", "GUARDA-ROUPA DO ROBÔ")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 12) {
+                        ForEach(RobotOutfit.allCases) { outfit in
+                            let locked = !Unlocks.outfit(outfit)
+                            let selected = robotOutfit == outfit.rawValue
+                            Button {
+                                guard !locked else { return }
+                                SoundFX.shared.play(.toggle)
+                                robotOutfit = outfit.rawValue
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        RobotSprite(theme: theme, mood: .idle, size: 64, outfitOverride: outfit)
+                                        if locked {
+                                            Color.black.opacity(0.55)
+                                            Image(systemName: "lock.fill").foregroundColor(theme.dim)
+                                        }
+                                    }
+                                    .frame(width: 70, height: 70)
+                                    Text(outfit.label)
+                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .foregroundColor(selected ? theme.primary : theme.text)
                                     if locked {
-                                        Color.black.opacity(0.55)
-                                        Image(systemName: "lock.fill").foregroundColor(theme.dim)
+                                        Text("Nível \(outfit.level)").font(.arcade(10, .bold)).foregroundColor(theme.dim)
                                     }
                                 }
-                                .frame(width: 70, height: 70)
-                                Text(outfit.label).font(.mono(10, .bold)).foregroundColor(robotOutfit == outfit.rawValue ? theme.primary : theme.text)
-                                if locked { Text("Nível \(outfit.level)").font(.mono(9)).foregroundColor(theme.dim) }
+                                .frame(maxWidth: .infinity)
+                                .padding(10)
+                                .vintagePanel(theme, color: selected ? theme.primary : theme.dim, lit: selected)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(8)
-                            .neonPanel(theme, glow: robotOutfit == outfit.rawValue)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
 
-                // Cor da lataria
-                sectionTitle(theme, "paintpalette.fill", "COR DO ROBÔ")
-                HStack(spacing: 12) {
-                    ForEach(RobotColor.allCases) { c in
-                        let locked = !Unlocks.color(c)
-                        Button {
-                            guard !locked else { return }
-                            SoundFX.shared.play(.toggle)
-                            robotColor = c.rawValue
-                        } label: {
-                            VStack(spacing: 4) {
-                                Circle().fill(c.color ?? theme.primary).frame(width: 30, height: 30)
-                                    .overlay(Circle().stroke(robotColor == c.rawValue ? Color.white : .clear, lineWidth: 2))
-                                    .overlay(locked ? Image(systemName: "lock.fill").font(.system(size: 11)).foregroundColor(.black) : nil)
-                                Text(locked ? "Nível \(c.level)" : c.label).font(.mono(9)).foregroundColor(theme.dim)
+                    sectionTitle(theme, "drop.fill", "LATARIA DO ROBÔ")
+                    HStack(spacing: 14) {
+                        ForEach(RobotColor.allCases) { c in
+                            let locked = !Unlocks.color(c)
+                            Button {
+                                guard !locked else { return }
+                                SoundFX.shared.play(.toggle)
+                                robotColor = c.rawValue
+                            } label: {
+                                VStack(spacing: 5) {
+                                    Circle().fill(c.color ?? theme.primary).frame(width: 34, height: 34)
+                                        .overlay(Circle().stroke(robotColor == c.rawValue ? Color.white : .clear, lineWidth: 2.5))
+                                        .overlay(locked ? Image(systemName: "lock.fill").font(.system(size: 12)).foregroundColor(.black) : nil)
+                                    Text(locked ? "Nv. \(c.level)" : c.label)
+                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .foregroundColor(theme.dim)
+                                }
+                                .opacity(locked ? 0.5 : 1)
                             }
-                            .opacity(locked ? 0.5 : 1)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
+                    .padding(14)
+                    .vintagePanel(theme, color: theme.accent)
 
-                // Ficha de missão
-                HStack {
-                    sectionTitle(theme, "doc.text.magnifyingglass", "FICHA DE MISSÃO")
-                    Spacer()
-                    Button { monthOffset += 1 } label: { Image(systemName: "chevron.left") }
-                        .buttonStyle(NeonButtonStyle(color: theme.primary))
-                    Text(monthTitle(monthOffset).uppercased()).font(.mono(12, .bold)).foregroundColor(theme.text).frame(minWidth: 140)
-                    Button { monthOffset = max(0, monthOffset - 1) } label: { Image(systemName: "chevron.right") }
-                        .buttonStyle(NeonButtonStyle(color: theme.primary))
-                        .disabled(monthOffset == 0)
-                    Button { export(theme) } label: { Label("Salvar imagem", systemImage: "square.and.arrow.down") }
-                        .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
-                }
-                MissionReportCard(theme: theme, month: monthTitle(monthOffset), stats: MonthStats(entries: entries(monthOffset)), level: achievements.info)
-                    .frame(maxWidth: 640)
-                if let exportMessage {
-                    Text(exportMessage).font(.mono(11)).foregroundColor(theme.dim)
+                case .card:
+                    HStack {
+                        sectionTitle(theme, "ticket.fill", "FICHA DE MISSÃO")
+                        Spacer()
+                        Button { monthOffset += 1 } label: { Image(systemName: "chevron.left") }
+                            .buttonStyle(NeonButtonStyle(color: theme.primary))
+                        Text(monthTitle(monthOffset)).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundColor(theme.text).frame(minWidth: 140)
+                        Button { monthOffset = max(0, monthOffset - 1) } label: { Image(systemName: "chevron.right") }
+                            .buttonStyle(NeonButtonStyle(color: theme.primary))
+                            .disabled(monthOffset == 0)
+                        Button { export(theme) } label: { Label("Salvar imagem", systemImage: "square.and.arrow.down") }
+                            .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
+                    }
+                    MissionReportCard(theme: theme, month: monthTitle(monthOffset), stats: MonthStats(entries: entries(monthOffset)), level: achievements.info)
+                        .frame(maxWidth: 640)
+                    if let exportMessage {
+                        Text(exportMessage).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundColor(theme.dim)
+                    }
                 }
             }
-            .padding(28)
+            .padding(26)
         }
     }
 
-    private func scoreCard(_ theme: Theme, _ symbol: String, _ value: String, _ label: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .bold)).foregroundColor(theme.primary)
-            Text(value).font(.mono(18, .black)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(.mono(9, .bold)).foregroundColor(theme.dim)
+    /// Marquise neon de gabinete de fliperama com luzes LED, patente e barra de XP.
+    private func arcadeMarquee(_ theme: Theme) -> some View {
+        VStack(spacing: 16) {
+            // Fileira de LEDs decorativos no topo da máquina
+            HStack(spacing: 10) {
+                ForEach(0..<12, id: \.self) { i in
+                    PanelLED(color: i % 3 == 0 ? theme.primary : (i % 3 == 1 ? theme.secondary : theme.accent), on: true)
+                }
+                Spacer()
+                Text("PLAYER 1 · MICAEL")
+                    .font(.arcade(11, .heavy))
+                    .foregroundColor(theme.background)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(Capsule().fill(theme.secondary))
+                HelpButton(theme: theme, text: "Cada limpeza ou organização dá XP para subir de patente, abrir baús de prêmios e liberar vozes, skins e roupas para o robô.", compact: true)
+            }
+
+            HStack(spacing: 22) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(RadialGradient(colors: [theme.primary.opacity(0.28), theme.background], center: .center, startRadius: 4, endRadius: 56))
+                    ScanlinesOverlay().clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).opacity(0.45)
+                    RobotSprite(theme: theme, mood: .happy, size: 86)
+                }
+                .frame(width: 98, height: 98)
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(theme.primary.opacity(0.75), lineWidth: 2))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Text("FLIPERAMA")
+                            .font(.system(size: 30, weight: .heavy, design: .rounded))
+                            .foregroundColor(theme.primary)
+                            .neonGlow(theme.primary, radius: 8)
+                        Text("NV. \(achievements.info.level)")
+                            .font(.arcade(16, .heavy))
+                            .foregroundColor(theme.background)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(theme.accent))
+                    }
+                    XPBar(theme: theme).frame(maxWidth: 460)
+                }
+                Spacer()
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(14)
-        .neonPanel(theme, glow: false)
+        .padding(20)
+        .vintagePanel(theme, color: theme.primary, lit: true)
     }
 
-    private func unlockTile(_ theme: Theme, _ symbol: String, _ title: String, _ on: Bool, _ req: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: on ? symbol : "lock.fill")
-                .foregroundColor(on ? theme.secondary : theme.dim)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.mono(10, .bold)).foregroundColor(on ? theme.text : theme.dim)
-                Text(on ? "LIBERADO" : req).font(.mono(8, .bold)).foregroundColor(on ? theme.primary : theme.dim)
+    private func scoreCard(_ theme: Theme, _ symbol: String, _ value: String, _ label: String, _ color: Color) -> some View {
+        HStack(spacing: 12) {
+            CRTIcon(theme: theme, symbol: symbol, color: color, size: 44, lit: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.system(size: 10, weight: .bold, design: .rounded)).foregroundColor(theme.dim)
+                Text(value).font(.arcade(18, .heavy)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.65)
             }
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .neonPanel(theme, glow: on)
+        .padding(14)
+        .vintagePanel(theme, color: color)
+    }
+
+    private func unlockTile(_ theme: Theme, _ symbol: String, _ title: String, _ on: Bool, _ req: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: on ? symbol : "lock.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(on ? theme.secondary : theme.dim)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundColor(on ? theme.text : theme.dim)
+                Text(on ? "Liberado" : req).font(.arcade(10, .bold)).foregroundColor(on ? theme.primary : theme.dim)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .vintagePanel(theme, color: on ? theme.secondary : theme.dim, lit: on)
     }
 
     private func sectionTitle(_ theme: Theme, _ symbol: String, _ text: String) -> some View {
