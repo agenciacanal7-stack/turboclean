@@ -31,18 +31,27 @@ final class CleanerStore: ObservableObject {
     @Published private(set) var freedSoFar: Int64 = 0
     @Published private(set) var currentItemName = ""
     @Published private(set) var fullDiskAccess = hasFullDiskAccess()
+    @Published private(set) var localSnapshotsCount = 0
+    @Published private(set) var isThinningSnapshots = false
 
     /// Confere de novo (ao voltar dos Ajustes do Sistema).
     func refreshAccess() { fullDiskAccess = hasFullDiskAccess() }
 
     func resultsIn(_ group: CategoryGroup) -> [CategoryResult] {
-        visibleResults.filter { $0.definition.group == group }
+        visibleResults
+            .filter { $0.definition.group == group }
+            .sorted { $0.totalSize > $1.totalSize }
     }
 
     var isBusy: Bool { isScanning || isCleaning }
 
+    /// L9: Esconde o que está vazio ou menor que 1 MB (exceto quando precisa de permissão ou são pastas vazias encontradas).
     var visibleResults: [CategoryResult] {
-        results.filter { !($0.definition.hideWhenEmpty && $0.items.isEmpty && !$0.needsPermission) }
+        results.filter { r in
+            if r.needsPermission { return true }
+            if r.definition.id == "emptyfolders" { return !r.items.isEmpty }
+            return r.totalSize >= 1_048_576
+        }
     }
 
     var totalSize: Int64 { results.reduce(0) { $0 + $1.totalSize } }
@@ -71,6 +80,61 @@ final class CleanerStore: ObservableObject {
         if logLines.count > 60 { logLines.removeFirst(logLines.count - 60) }
     }
 
+    // MARK: - Snapshots do Time Machine (L5)
+
+    func refreshSnapshots() {
+        Task {
+            let count = await Task.detached(priority: .utility) { () -> Int in
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/tmutil")
+                p.arguments = ["listlocalsnapshots", "/"]
+                let out = Pipe()
+                p.standardOutput = out
+                p.standardError = Pipe()
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                    return text.split(separator: "\n").filter { $0.contains("com.apple.TimeMachine.") }.count
+                } catch {
+                    return 0
+                }
+            }.value
+            self.localSnapshotsCount = count
+        }
+    }
+
+    func thinSnapshots(history: HistoryStore) {
+        guard !isThinningSnapshots else { return }
+        isThinningSnapshots = true
+        SoundFX.shared.play(.turbo)
+        Task {
+            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                let cmd = "tmutil thinlocalsnapshots / 999999999999 4"
+                let escaped = cmd.replacingOccurrences(of: "\"", with: "\\\"")
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                p.arguments = ["-e", "do shell script \"\(escaped)\" with administrator privileges"]
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    return p.terminationStatus == 0
+                } catch {
+                    return false
+                }
+            }.value
+            if ok {
+                SoundFX.shared.play(.success)
+                self.trashMessage = "Snapshots do Time Machine liberados com sucesso."
+                history.add(HistoryEntry(date: Date(), kind: .clean, title: "Snapshots do Time Machine", detail: "Limpeza de snapshots locais", bytes: 0))
+            } else {
+                SoundFX.shared.play(.error)
+            }
+            self.isThinningSnapshots = false
+            self.refreshSnapshots()
+        }
+    }
+
     // MARK: - Análise
 
     func scan(volume: VolumeInfo?, protected: [String]) {
@@ -83,7 +147,8 @@ final class CleanerStore: ObservableObject {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         let definitions = CategoryCatalog.all(for: volume)
         let volumeID = volume?.id
-        log("> TURBOCLEAN SCAN v4.0")
+        if volume?.isRoot ?? true { refreshSnapshots() } else { localSnapshotsCount = 0 }
+        log("> TURBOCLEAN SCAN v5.3")
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
