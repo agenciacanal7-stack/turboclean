@@ -4,29 +4,20 @@ import AppKit
 // MARK: - Seções do menu lateral
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, assistant, dashboard, clean, macnovo, large, crossdupes, similar, diskmap, organizer, move, search, monitor, diskhealth, startup, uninstaller, workshop, arcade, history, settings
+    case home, clean, large, organizer, move, uninstaller, monitor, maintenance, arcade, history, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .home: return "Início"
-        case .assistant: return "Robô IA"
-        case .dashboard: return "Central de Comando"
         case .clean: return "Limpeza"
-        case .macnovo: return "Modo Mac Novo"
-        case .crossdupes: return "Cópias entre HDs"
-        case .move: return "Mudança para o HD"
-        case .search: return "Busca por conteúdo"
-        case .large: return "Grandes e Duplicados"
-        case .similar: return "Fotos Parecidas"
-        case .diskmap: return "Mapa do Disco"
-        case .organizer: return "Organizador"
-        case .monitor: return "Monitor ao Vivo"
-        case .diskhealth: return "Saúde do Disco"
-        case .startup: return "Inicialização"
-        case .uninstaller: return "Desinstalador"
-        case .workshop: return "Oficina"
+        case .large: return "Pesados & Clones"
+        case .organizer: return "Organizar"
+        case .move: return "Mudança HD"
+        case .uninstaller: return "Desinstalar"
+        case .monitor: return "Desempenho"
+        case .maintenance: return "Manutenção"
         case .arcade: return "Fliperama"
         case .history: return "Histórico"
         case .settings: return "Ajustes"
@@ -36,22 +27,13 @@ enum AppSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .home: return "house.fill"
-        case .assistant: return "brain.head.profile"
-        case .dashboard: return "gauge.with.dots.needle.67percent"
         case .clean: return "sparkles"
-        case .macnovo: return "wand.and.stars"
-        case .crossdupes: return "externaldrive.badge.checkmark"
-        case .move: return "shippingbox.fill"
-        case .search: return "text.magnifyingglass"
-        case .large: return "doc.on.doc"
-        case .similar: return "photo.stack"
-        case .diskmap: return "chart.pie"
+        case .large: return "doc.on.doc.fill"
         case .organizer: return "folder.badge.gearshape"
-        case .monitor: return "waveform.path.ecg"
-        case .diskhealth: return "stethoscope"
-        case .startup: return "power"
-        case .uninstaller: return "xmark.app"
-        case .workshop: return "wrench.and.screwdriver.fill"
+        case .move: return "shippingbox.fill"
+        case .uninstaller: return "xmark.app.fill"
+        case .monitor: return "gauge.with.dots.needle.67percent"
+        case .maintenance: return "wrench.and.screwdriver.fill"
         case .arcade: return "gamecontroller.fill"
         case .history: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
@@ -59,12 +41,11 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 
     static let groups: [(title: String, sections: [AppSection])] = [
-        ("", [.home, .assistant, .dashboard]),
-        ("LIMPAR", [.clean, .macnovo, .large, .crossdupes, .similar, .uninstaller]),
-        ("ORGANIZAR", [.organizer, .search, .move]),
-        ("DISCOS", [.diskmap, .diskhealth]),
-        ("DESEMPENHO", [.monitor, .workshop, .startup]),
-        ("MISSÕES", [.arcade, .history, .settings]),
+        ("", [.home]),
+        ("LIMPAR", [.clean, .large, .uninstaller]),
+        ("ORGANIZAR", [.organizer, .move]),
+        ("DESEMPENHO", [.monitor, .maintenance]),
+        ("SISTEMA", [.arcade, .history, .settings]),
     ]
 }
 
