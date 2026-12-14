@@ -34,6 +34,10 @@ enum Source: Sendable {
     case finalCutRenders(URL)
     /// Restos de apps apagados: pastas com nome de "identidade de app" (com.empresa.app) cujo app não existe mais.
     case orphans(URL)
+    /// Arquivos soltos com mais de N dias dentro desta pasta e subpastas (ex.: anexos do Mensagens/Mail).
+    case oldFilesIn(URL, days: Int)
+    /// Pastas completamente vazias dentro desta pasta.
+    case emptyFoldersIn(URL)
 }
 
 struct CategoryDefinition: Sendable {
@@ -189,6 +193,14 @@ enum CategoryCatalog {
         let waGroup = groupContainers.appendingPathComponent("group.net.whatsapp.WhatsApp.shared", isDirectory: true)
         let telegramGroup = groupContainers.appendingPathComponent("6N38VWS5BX.ru.keepcoder.Telegram/stable", isDirectory: true)
 
+        let devCacheNames: Set<String> = [
+            "homebrew", "org.swift.swiftpm", "cocoapods", "go-build", "pip", "uv", "yarn", "pnpm",
+        ]
+        let systemCacheNames: Set<String> = [
+            "com.apple.quicklook.thumbnailcache", "com.apple.iconservices.store",
+            "com.apple.fontregistry", "com.apple.helpd",
+        ]
+
         return [
             // MARK: Limpeza segura (lixo de verdade)
             CategoryDefinition(
@@ -206,7 +218,7 @@ enum CategoryCatalog {
                 symbol: "square.stack.3d.up",
                 sources: [.childrenOf(caches)],
                 keepFolders: true,
-                excludedNames: protectedCacheNames.union(browserTopFolders),
+                excludedNames: protectedCacheNames.union(browserTopFolders).union(devCacheNames).union(systemCacheNames),
                 excludedPrefixes: protectedCachePrefixes
             ),
             CategoryDefinition(
@@ -231,6 +243,50 @@ enum CategoryCatalog {
                 excludedPrefixes: ["com.apple.", "mobilesync", "addressbook", "callhistory", "knowledge", "clouddocs", "icloud"]
             ),
             CategoryDefinition(
+                id: "heavyapps",
+                title: "Spotify, Steam, Zoom e Reuniões",
+                detail: "Caches temporários de músicas, imagens de jogos e reuniões antigas. Suas contas e arquivos pessoais continuam intactos.",
+                symbol: "play.tv.fill",
+                sources: [
+                    .itself(appSupport.appendingPathComponent("Spotify/PersistentCache", isDirectory: true), name: "Cache do Spotify", bundleIDs: ["com.spotify.client"]),
+                    .itself(appSupport.appendingPathComponent("Steam/appcache", isDirectory: true), name: "Cache de apps do Steam", bundleIDs: ["com.valvesoftware.steam"]),
+                    .itself(appSupport.appendingPathComponent("Steam/htmlcache", isDirectory: true), name: "Cache web do Steam", bundleIDs: ["com.valvesoftware.steam"]),
+                    .itself(appSupport.appendingPathComponent("zoom.us/AutoUpdater", isDirectory: true), name: "Atualizador antigo do Zoom", bundleIDs: ["us.zoom.xos"]),
+                    .foldersNamed(groupContainers.appendingPathComponent("UBF8T346G9.com.microsoft.teams", isDirectory: true), names: ["Cache", "Logs"], maxDepth: 4),
+                ],
+                keepFolders: true,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true,
+                ownerBundleIDs: ["com.spotify.client", "com.valvesoftware.steam", "us.zoom.xos", "com.microsoft.teams", "com.microsoft.teams2"]
+            ),
+            CategoryDefinition(
+                id: "systemcaches",
+                title: "Miniaturas, Quick Look e Fontes",
+                detail: "Pré-visualizações antigas de arquivos, ícones e cache de fontes do macOS. O sistema recria automaticamente o que precisar.",
+                symbol: "photo.on.rectangle.angled",
+                sources: [
+                    .itself(caches.appendingPathComponent("com.apple.QuickLook.thumbnailcache", isDirectory: true), name: "Miniaturas do Quick Look", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("com.apple.iconservices.store", isDirectory: true), name: "Cache de ícones do sistema", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("com.apple.FontRegistry", isDirectory: true), name: "Cache de fontes", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("com.apple.helpd", isDirectory: true), name: "Cache da Ajuda do Mac", bundleIDs: []),
+                ],
+                keepFolders: true,
+                hideWhenEmpty: true
+            ),
+            CategoryDefinition(
+                id: "appstate",
+                title: "Janelas salvas e caches de rede",
+                detail: "Estados de janelas abertas e caches HTTP com mais de 14 dias. Não apaga logins importantes.",
+                symbol: "macwindow",
+                sources: [
+                    .childrenOf(library.appendingPathComponent("Saved Application State", isDirectory: true)),
+                    .childrenOf(library.appendingPathComponent("HTTPStorages", isDirectory: true)),
+                ],
+                hideWhenEmpty: true,
+                excludedPrefixes: ["com.apple.", appBundleID],
+                minAgeDays: 14
+            ),
+            CategoryDefinition(
                 id: "logs",
                 title: "Registros (logs) e relatórios de erro",
                 detail: "Anotações que os apps fazem sobre o que aconteceu, inclusive relatórios de travamentos. Não fazem falta.",
@@ -249,17 +305,35 @@ enum CategoryCatalog {
             ),
             CategoryDefinition(
                 id: "developer",
-                title: "Arquivos de programação (Xcode, npm, Gradle)",
-                detail: "Dados de compilação e caches de ferramentas de programação. São recriados quando necessário.",
-                symbol: "hammer",
+                title: "Programação, Homebrew & IA",
+                detail: "Caches do Xcode, Homebrew, npm, pip, uv, Yarn, pnpm, CocoaPods, SwiftPM, Cargo e Gradle. São recriados quando você precisar.",
+                symbol: "hammer.fill",
                 sources: [
                     .childrenOf(xcode.appendingPathComponent("DerivedData", isDirectory: true)),
                     .childrenOf(xcode.appendingPathComponent("iOS DeviceSupport", isDirectory: true)),
                     .childrenOf(xcode.appendingPathComponent("watchOS DeviceSupport", isDirectory: true)),
                     .childrenOf(developer.appendingPathComponent("CoreSimulator/Caches", isDirectory: true)),
+                    .itself(caches.appendingPathComponent("Homebrew", isDirectory: true), name: "Cache do Homebrew", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("org.swift.swiftpm", isDirectory: true), name: "Cache do SwiftPM", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("CocoaPods", isDirectory: true), name: "Cache do CocoaPods", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("go-build", isDirectory: true), name: "Cache de build Go", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("pip", isDirectory: true), name: "Cache do pip (Library)", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("Yarn", isDirectory: true), name: "Cache do Yarn", bundleIDs: []),
                     .itself(home.appendingPathComponent(".npm/_cacache", isDirectory: true), name: "Cache do npm", bundleIDs: []),
                     .itself(home.appendingPathComponent(".gradle/caches", isDirectory: true), name: "Cache do Gradle", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".cache/pip", isDirectory: true), name: "Cache do pip (Python)", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".cache/uv", isDirectory: true), name: "Cache do uv (Python)", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".cargo/registry/cache", isDirectory: true), name: "Cache do Cargo (Rust)", bundleIDs: []),
                 ],
+                keepFolders: true,
+                hideWhenEmpty: true
+            ),
+            CategoryDefinition(
+                id: "dsstore",
+                title: "Arquivos .DS_Store invisíveis",
+                detail: "Arquivinhos invisíveis de visualização que o Finder cria em cada pasta. O Mac recria se precisar.",
+                symbol: "eye.slash",
+                sources: [.matching(home, names: [".DS_Store"])],
                 hideWhenEmpty: true
             ),
             CategoryDefinition(
@@ -335,18 +409,38 @@ enum CategoryCatalog {
                 ownerBundleIDs: ["com.adobe.premierepro", "com.adobe.aftereffects", "com.adobe.ame", "com.apple.finalcut", "com.adobe.lightroomclassiccc7", "com.adobe.photoshop"]
             ),
             CategoryDefinition(
+                id: "messageattachments",
+                title: "Anexos antigos do Mensagens e Mail",
+                detail: "Vídeos, PDFs e arquivos pesados recebidos no iMessage ou Apple Mail há mais de 90 dias. Vão para a Lixeira para você revisar.",
+                symbol: "paperclip",
+                sources: [
+                    .oldFilesIn(library.appendingPathComponent("Messages/Attachments", isDirectory: true), days: 90),
+                    .oldFilesIn(containers.appendingPathComponent("com.apple.mail/Data/Library/Mail Downloads", isDirectory: true), days: 90),
+                ],
+                removal: .moveToTrash,
+                group: .review,
+                personal: true,
+                selectedByDefault: false,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true,
+                minAgeDays: 90
+            ),
+            CategoryDefinition(
                 id: "installers",
                 title: "Instaladores antigos",
-                detail: "Arquivos .dmg, .pkg e .iso em Downloads, atualizações antigas de iPhone/iPad e instaladores do macOS. Depois de instalado, não servem mais.",
+                detail: "Arquivos .dmg, .pkg e .iso em Downloads, na Mesa e atualizações antigas de iPhone/iPad. Depois de instalado, não servem mais.",
                 symbol: "shippingbox",
                 sources: [
                     .childrenOf(downloads),
+                    .childrenOf(home.appendingPathComponent("Desktop", isDirectory: true)),
                     .childrenOf(library.appendingPathComponent("iTunes/iPhone Software Updates", isDirectory: true)),
                     .childrenOf(library.appendingPathComponent("iTunes/iPad Software Updates", isDirectory: true)),
                 ],
                 removal: .moveToTrash,
                 group: .review,
-                allowedExtensions: ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip"]
+                allowSensitiveRoots: true,
+                allowedExtensions: ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip"],
+                filesOnly: true
             ),
             CategoryDefinition(
                 id: "olddownloads",
@@ -361,6 +455,21 @@ enum CategoryCatalog {
                 minAgeDays: 90,
                 blockedExtensions: ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip", "crdownload", "part", "download", "opdownload", "partial"],
                 filesOnly: true
+            ),
+            CategoryDefinition(
+                id: "emptyfolders",
+                title: "Pastas vazias esquecidas",
+                detail: "Pastas completamente vazias em Downloads e na Mesa. Vão para a Lixeira.",
+                symbol: "folder.badge.questionmark",
+                sources: [
+                    .emptyFoldersIn(downloads),
+                    .emptyFoldersIn(home.appendingPathComponent("Desktop", isDirectory: true)),
+                ],
+                removal: .moveToTrash,
+                group: .review,
+                selectedByDefault: false,
+                hideWhenEmpty: true,
+                allowSensitiveRoots: true
             ),
             CategoryDefinition(
                 id: "macinstallers",

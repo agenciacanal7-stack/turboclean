@@ -77,6 +77,29 @@ struct CleanView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         summary(theme)
+                        if cleaner.localSnapshotsCount > 0 {
+                            HStack(spacing: 14) {
+                                CRTIcon(theme: theme, symbol: "clock.arrow.2.circlepath", color: theme.secondary, size: 42, lit: true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Snapshots do Time Machine (\(cleaner.localSnapshotsCount))")
+                                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                                        .foregroundColor(theme.text)
+                                    Text("Cópias locais ocultas que o macOS segura no SSD.")
+                                        .font(.system(size: 12, design: .rounded))
+                                        .foregroundColor(theme.dim)
+                                }
+                                Spacer()
+                                Button {
+                                    cleaner.thinSnapshots(history: history)
+                                } label: {
+                                    Label(cleaner.isThinningSnapshots ? "Liberando…" : "Liberar espaço", systemImage: "bolt.fill")
+                                }
+                                .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
+                                .disabled(cleaner.isThinningSnapshots)
+                            }
+                            .padding(14)
+                            .vintagePanel(theme, color: theme.secondary)
+                        }
                         section(
                             theme,
                             group: .safe,

@@ -142,8 +142,8 @@ enum DiskScanner {
                 var count = 0
                 for case let fileURL as URL in enumerator {
                     let name = fileURL.lastPathComponent
-                    // Não entra nas pastas internas do sistema do disco.
-                    if name == ".Spotlight-V100" || name == ".fseventsd" || name == ".Trashes" || name == ".DocumentRevisions-V100" || name == ".TemporaryItems" {
+                    // Não entra nas pastas internas do sistema do disco nem em ~/Library.
+                    if name == ".Spotlight-V100" || name == ".fseventsd" || name == ".Trashes" || name == ".DocumentRevisions-V100" || name == ".TemporaryItems" || (def.id == "dsstore" && name == "Library") {
                         enumerator.skipDescendants()
                         continue
                     }
@@ -270,6 +270,63 @@ enum DiskScanner {
                         subtitle: "Último uso há \(daysAgo) dias  •  \(abbreviated(app))", size: size, inUse: false
                     ))
                 }
+
+            case let .oldFilesIn(root, days):
+                guard fm.fileExists(atPath: root.path) else {
+                    // Se não conseguiu acessar Messages/Attachments por falta de permissão, avisa.
+                    if root.path.contains("/Library/Messages") {
+                        do { _ = try fm.contentsOfDirectory(atPath: root.path) } catch {
+                            if isPermissionError(error) { needsPermission = true }
+                        }
+                    }
+                    continue
+                }
+                let limit = Date().addingTimeInterval(-Double(days) * 86_400)
+                let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+                guard let enumerator = fm.enumerator(
+                    at: root,
+                    includingPropertiesForKeys: keys,
+                    options: [.skipsPackageDescendants],
+                    errorHandler: { _, err in
+                        if isPermissionError(err) { needsPermission = true }
+                        return true
+                    }
+                ) else { continue }
+                for case let fileURL as URL in enumerator {
+                    guard let v = try? fileURL.resourceValues(forKeys: Set(keys)),
+                          v.isRegularFile == true, v.isSymbolicLink != true else { continue }
+                    let modified = v.contentModificationDate ?? Date()
+                    guard modified < limit else { continue }
+                    let size = Int64(v.totalFileAllocatedSize ?? v.fileAllocatedSize ?? 0)
+                    guard size > 64 * 1024, !seen.contains(fileURL.path), !isProtected(fileURL) else { continue }
+                    seen.insert(fileURL.path)
+                    items.append(CleanItem(
+                        id: fileURL.path, url: fileURL, name: fileURL.lastPathComponent,
+                        subtitle: abbreviated(fileURL), size: size, inUse: false
+                    ))
+                }
+
+            case let .emptyFoldersIn(root):
+                guard fm.fileExists(atPath: root.path) else { continue }
+                guard let enumerator = fm.enumerator(
+                    at: root,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey],
+                    options: [.skipsPackageDescendants, .skipsHiddenFiles],
+                    errorHandler: { _, _ in true }
+                ) else { continue }
+                for case let dirURL as URL in enumerator {
+                    guard let v = try? dirURL.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]),
+                          v.isDirectory == true, v.isPackage != true, v.isSymbolicLink != true else { continue }
+                    let children = (try? fm.contentsOfDirectory(atPath: dirURL.path)) ?? ["?"]
+                    let meaningful = children.filter { $0 != ".DS_Store" }
+                    if meaningful.isEmpty, !seen.contains(dirURL.path), !isProtected(dirURL) {
+                        seen.insert(dirURL.path)
+                        items.append(CleanItem(
+                            id: dirURL.path, url: dirURL, name: dirURL.lastPathComponent,
+                            subtitle: "Pasta vazia  •  \(abbreviated(dirURL))", size: 4096, inUse: false
+                        ))
+                    }
+                }
             }
         }
 
@@ -348,12 +405,17 @@ enum DiskScanner {
         // Mesmo com permissão especial, chaves, preferências, fotos, e-mails e mensagens nunca.
         let neverEver = ["/Library/Keychains", "/Library/Preferences", "/Library/Mail", "/Library/Messages", "/Library/Photos", "/Library/Mobile Documents", "/Documents", "/Desktop", "/Pictures", "/Movies", "/Music"].map { home + $0 }
         if neverEver.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
-            // Única exceção: prévias do Lightroom e renders do Final Cut, que os programas recriam.
             let creativeOK = def.id == "creative" && (
                 (path.hasPrefix(home + "/Pictures/") && name.hasSuffix(" Previews.lrdata") && !name.hasSuffix("Smart Previews.lrdata")) ||
                 (path.hasPrefix(home + "/Movies/") && name == "Render Files" && path.contains(".fcpbundle/"))
             )
-            if !creativeOK { return false }
+            let attachmentsOK = def.id == "messageattachments" && (
+                path.hasPrefix(home + "/Library/Messages/Attachments/") ||
+                path.hasPrefix(home + "/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/")
+            )
+            let desktopInstallerOK = def.id == "installers" && parent == home + "/Desktop" && ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip"].contains(item.url.pathExtension.lowercased())
+            let emptyFolderOK = def.id == "emptyfolders" && (path.hasPrefix(home + "/Desktop/") || path.hasPrefix(home + "/Downloads/")) && (((try? fm.contentsOfDirectory(atPath: path)) ?? ["?"]).filter { $0 != ".DS_Store" }.isEmpty)
+            if !creativeOK && !attachmentsOK && !desktopInstallerOK && !emptyFolderOK { return false }
         }
 
         // Tem que estar exatamente onde a categoria permite.
@@ -382,6 +444,10 @@ enum DiskScanner {
             case let .orphans(root):
                 guard parent == resolved(root), let bundleID = orphanBundleID(name) else { return false }
                 return !isInstalled(bundleID, installed: installedBundleIDs())
+            case let .oldFilesIn(root, _):
+                return path.hasPrefix(resolved(root) + "/")
+            case let .emptyFoldersIn(root):
+                return path.hasPrefix(resolved(root) + "/")
             }
         }
     }
