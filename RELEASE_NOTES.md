@@ -1,10 +1,5 @@
-**TurboClean 5.1: Nova tipografia, destaque gigante para Limpeza, HDs mais bonitos, Fliperama turbinado e Ajustes por assunto**
+**TurboClean 5.2: Correção definitiva do botão "Esvaziar Lixeira"**
 
-- 🔤 **Nova tipografia limpa**: saiu a fonte monoespaçada pesada e entrou uma fonte arredondada moderna e fácil de ler.
-- ✨ **Fazer a Limpeza em destaque gigante**: ícone e botão grandões no Início como coração do app, com o restante mais sutil e menos texto.
-- ❓ **Menos texto, mais clareza**: explicações agora ficam escondidas no botão **?** — clique só quando quiser lembrar o que faz.
-- 🏠 **Clique na logo volta ao Início**: tocar na logo da barra lateral leva direto para a tela inicial.
-- 💾 **Dispositivos e HDs conectados redesenhados**: seção separada e super caprichada na Limpeza, com seleção tátil mais bonita.
-- 🕹️ **Fliperama com cara de fliperama**: marquise neon com LEDs, placar iluminado e 4 abas organizadas.
-- ⚙️ **Ajustes separados por assunto**: Visual, IA & Voz, Segurança, Automático e Atualizações clicáveis.
-- 🕒 **Histórico discreto**: movido para um botão sutil no rodapé da barra lateral.
+- 🗑️ **Esvaziar Lixeira corrigido**: agora limpa a Lixeira do Mac e de HDs externos conectados, destrava arquivos bloqueados e usa o Finder via `osascript` como plano B caso falte permissão.
+- ✅ **Conferência real**: o app confirma se a Lixeira realmente ficou vazia antes de avisar sucesso.
+- ✨ Inclui todas as novidades da **5.1** (nova tipografia, destaque gigante para Limpeza, HDs separados, Fliperama arcade e Ajustes por assunto).

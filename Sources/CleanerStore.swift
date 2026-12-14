@@ -265,48 +265,127 @@ final class CleanerStore: ObservableObject {
 
     private var trashURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true) }
 
+    /// Todas as pastas de Lixeira acessíveis (Lixeira do usuário + .Trashes/<uid> dos volumes montados).
+    nonisolated private static func allTrashURLs() -> [URL] {
+        let fm = FileManager.default
+        var urls: [URL] = [fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)]
+        let uid = getuid()
+        if let vols = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: "/Volumes"), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for vol in vols {
+                let t = vol.appendingPathComponent(".Trashes/\(uid)", isDirectory: true)
+                if fm.fileExists(atPath: t.path) {
+                    urls.append(t)
+                }
+            }
+        }
+        return urls
+    }
+
     func refreshTrashSize() {
-        let url = trashURL
         Task {
             let size: Int64? = await Task.detached(priority: .utility) { () -> Int64? in
-                guard (try? FileManager.default.contentsOfDirectory(atPath: url.path)) != nil else { return nil }
-                return DiskScanner.allocatedSize(of: url)
+                let fm = FileManager.default
+                var total: Int64 = 0
+                var canReadAny = false
+                for url in Self.allTrashURLs() {
+                    if (try? fm.contentsOfDirectory(atPath: url.path)) != nil {
+                        canReadAny = true
+                        total += DiskScanner.allocatedSize(of: url)
+                    }
+                }
+                return canReadAny ? total : nil
             }.value
             self.trashSize = size
         }
     }
 
-    /// Esvazia a Lixeira. Com "Acesso Total ao Disco" apaga direto; sem ele, pede ao Finder.
+    /// Esvazia a Lixeira de verdade: apaga direto (destravando itens imutáveis se preciso) e usa o Finder como fallback real.
     func emptyTrash(history: HistoryStore, onDone: (() -> Void)? = nil) {
         guard !isEmptyingTrash else { return }
         isEmptyingTrash = true
         trashMessage = nil
         SoundFX.shared.play(.turbo)
-        let url = trashURL
+
         Task {
-            let direct: (ok: Bool, freed: Int64)? = await Task.detached(priority: .userInitiated) { () -> (ok: Bool, freed: Int64)? in
+            let direct = await Task.detached(priority: .userInitiated) { () -> (readable: Bool, allRemoved: Bool, freed: Int64, remaining: Int) in
                 let fm = FileManager.default
-                guard let names = try? fm.contentsOfDirectory(atPath: url.path) else { return nil }
-                let before = DiskScanner.allocatedSize(of: url)
-                var ok = true
-                for name in names {
-                    do { try fm.removeItem(at: url.appendingPathComponent(name)) } catch { ok = false }
+                var readable = false
+                var allRemoved = true
+                var freed: Int64 = 0
+                var remaining = 0
+
+                for url in Self.allTrashURLs() {
+                    guard let names = try? fm.contentsOfDirectory(atPath: url.path) else { continue }
+                    readable = true
+                    let before = DiskScanner.allocatedSize(of: url)
+                    for name in names where name != ".DS_Store" {
+                        let itemURL = url.appendingPathComponent(name)
+                        do {
+                            try fm.removeItem(at: itemURL)
+                        } catch {
+                            // Tenta remover trava imutável (uchg) caso o arquivo esteja bloqueado
+                            try? fm.setAttributes([.immutable: false], ofItemAtPath: itemURL.path)
+                            do {
+                                try fm.removeItem(at: itemURL)
+                            } catch {
+                                allRemoved = false
+                            }
+                        }
+                    }
+                    let after = DiskScanner.allocatedSize(of: url)
+                    freed += max(0, before - after)
+                    let left = ((try? fm.contentsOfDirectory(atPath: url.path)) ?? []).filter { $0 != ".DS_Store" }
+                    remaining += left.count
                 }
-                let after = DiskScanner.allocatedSize(of: url)
-                return (ok, max(0, before - after))
+                return (readable, allRemoved && remaining == 0, freed, remaining)
             }.value
 
-            var freed: Int64 = 0
-            var success = false
-            if let direct = direct {
-                freed = direct.freed
-                success = true
-            } else {
-                // Sem permissão de leitura: o Finder esvazia por nós (o macOS pode pedir para permitir).
-                let script = NSAppleScript(source: "tell application \"Finder\" to empty trash")
-                var error: NSDictionary?
-                script?.executeAndReturnError(&error)
-                success = error == nil
+            var freed = direct.freed
+            var success = direct.readable && direct.allRemoved
+            var finderErrorText: String?
+
+            // Se não deu para ler a Lixeira (sem Acesso Total ao Disco) OU sobrou algum arquivo travado, pede ao Finder.
+            if !success {
+                let finderResult = await Task.detached(priority: .userInitiated) { () -> (ok: Bool, error: String?) in
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                    p.arguments = ["-e", "tell application \"Finder\" to empty trash"]
+                    let errPipe = Pipe()
+                    p.standardError = errPipe
+                    p.standardOutput = Pipe()
+                    do {
+                        try p.run()
+                        p.waitUntilExit()
+                        if p.terminationStatus == 0 {
+                            return (true, nil)
+                        }
+                        let msg = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                        return (false, msg.trimmingCharacters(in: .whitespacesAndNewlines))
+                    } catch {
+                        return (false, error.localizedDescription)
+                    }
+                }.value
+
+                if finderResult.ok {
+                    // Confere se realmente esvaziou quando temos permissão de leitura
+                    let stillLeft = await Task.detached(priority: .utility) { () -> Int in
+                        let fm = FileManager.default
+                        var count = 0
+                        for url in Self.allTrashURLs() {
+                            if let items = try? fm.contentsOfDirectory(atPath: url.path) {
+                                count += items.filter { $0 != ".DS_Store" }.count
+                            }
+                        }
+                        return count
+                    }.value
+                    success = (stillLeft == 0)
+                    if success && freed == 0 {
+                        freed = self.trashSize ?? 0
+                    }
+                } else {
+                    finderErrorText = finderResult.error
+                    success = false
+                }
             }
 
             if success {
@@ -315,7 +394,11 @@ final class CleanerStore: ObservableObject {
                 history.add(HistoryEntry(date: Date(), kind: .clean, title: "Esvaziou a Lixeira", detail: "Lixeira do Mac", bytes: freed))
             } else {
                 SoundFX.shared.play(.error)
-                self.trashMessage = "Não consegui esvaziar. Permita que o TurboClean controle o Finder (Ajustes do Sistema → Privacidade e Segurança → Automação) ou libere o Acesso Total ao Disco."
+                if let err = finderErrorText, !err.isEmpty {
+                    self.trashMessage = "Não consegui esvaziar a Lixeira. Libere “Acesso Total ao Disco” ou “Automação → Finder” nos Ajustes do Sistema."
+                } else {
+                    self.trashMessage = "Alguns itens da Lixeira ainda estão em uso ou bloqueados. Feche os apps abertos e tente de novo."
+                }
             }
             self.isEmptyingTrash = false
             self.refreshTrashSize()
