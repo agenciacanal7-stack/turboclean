@@ -21,20 +21,14 @@ struct CleanView: View {
         let theme = app.theme
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center) {
-                    ScreenHeader(theme: theme, title: "Limpeza", subtitle: headline, symbol: "sparkles")
-                    if !cleaner.results.isEmpty && !cleaner.isBusy {
-                        AIAskButton(theme: theme, title: "IA: o que limpar?") { AIPrompts.clean(cleaner) }
-                    }
-                    StepsIndicator(theme: theme, current: step)
-                    TurbineView(theme: theme, speed: turbineSpeed, size: 58)
-                        .padding(.leading, 10)
-                }
-                HStack {
-                    VolumePicker {
-                        cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
-                    }
-                    Spacer()
+                HStack(alignment: .center, spacing: 12) {
+                    ScreenHeader(
+                        theme: theme,
+                        title: "Limpeza",
+                        subtitle: headline,
+                        symbol: "sparkles",
+                        helpText: "Escolha um disco abaixo, marque as caixinhas que deseja limpar e clique em Limpar agora. Itens pessoais vão primeiro para a Lixeira quando o Modo Seguro está ligado."
+                    )
                     EmptyTrashButton {
                         cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                     }
@@ -42,15 +36,21 @@ struct CleanView: View {
                         SoundFX.shared.play(.whoosh)
                         cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                     } label: {
-                        Label("Analisar de novo", systemImage: "arrow.clockwise")
+                        Label("Analisar", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.primary))
                     .disabled(cleaner.isBusy)
                 }
+
+                // Seção própria e destacada para os dispositivos/HDs conectados
+                VolumePicker {
+                    cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
+                }
+
                 if let msg = cleaner.trashMessage {
                     HStack(spacing: 10) {
                         Image(systemName: "trash.circle.fill").foregroundColor(theme.primary)
-                        Text(msg).font(.mono(11)).foregroundColor(theme.text).fixedSize(horizontal: false, vertical: true)
+                        Text(msg).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundColor(theme.text).fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Button { cleaner.trashMessage = nil } label: { Image(systemName: "xmark") }
                             .buttonStyle(.borderless).foregroundColor(theme.dim)
@@ -63,34 +63,37 @@ struct CleanView: View {
                 }
             }
             .padding(.horizontal, 26)
-            .padding(.top, 26)
+            .padding(.top, 22)
             .padding(.bottom, 12)
 
             if cleaner.isScanning || cleaner.results.isEmpty {
                 HackerLog(lines: cleaner.logLines, theme: theme)
                     .padding(.horizontal, 26)
-                    .frame(maxHeight: cleaner.results.isEmpty ? .infinity : 130)
+                    .frame(maxHeight: cleaner.results.isEmpty ? .infinity : 110)
                     .padding(.bottom, 8)
             }
 
             if !cleaner.results.isEmpty {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 20) {
                         summary(theme)
-                        section(theme, group: .safe,
-                                title: "LIMPEZA SEGURA",
-                                subtitle: "Lixo de verdade. Já vem marcado: o Mac recria o que precisar.",
-                                color: theme.primary)
-                        section(theme, group: .review,
-                                title: "REVISE ANTES",
-                                subtitle: "Coisas suas que provavelmente não servem mais. Vão para a Lixeira.",
-                                color: theme.accent)
-                        Label("Dica: feche o WhatsApp, os navegadores e outros apps antes de limpar. Itens de apps abertos ficam desmarcados.", systemImage: "lightbulb")
-                            .font(.mono(10))
-                            .foregroundColor(theme.dim)
+                        section(
+                            theme,
+                            group: .safe,
+                            title: "Limpeza segura",
+                            helpText: "Lixo de verdade (caches, logs e temporários). Já vem marcado e o Mac recria o que precisar.",
+                            color: theme.primary
+                        )
+                        section(
+                            theme,
+                            group: .review,
+                            title: "Revise antes",
+                            helpText: "Instaladores antigos, downloads esquecidos e restos de apps. Tudo aqui vai primeiro para a Lixeira.",
+                            color: theme.accent
+                        )
                     }
                     .padding(.horizontal, 26)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, 18)
                 }
             }
 
@@ -119,41 +122,33 @@ struct CleanView: View {
         }
     }
 
-    private var turbineSpeed: Double {
-        if cleaner.isCleaning { return 1 }
-        if cleaner.isScanning {
-            let gb = Double(cleaner.totalSize) / 1_073_741_824
-            return min(1, 0.25 + gb / 8)
-        }
-        return 0.05
-    }
-
     private var headline: String {
-        if cleaner.isCleaning { return "Limpando…" }
+        if cleaner.isCleaning { return "Limpando seu Mac…" }
         if cleaner.isScanning { return cleaner.progressText }
         if cleaner.results.isEmpty { return "Escolha o disco e clique em Analisar" }
-        if cleaner.totalSize == 0 { return "Nada para limpar. Seu Mac está turbinado ✨" }
-        return "Encontramos \(formatBytes(cleaner.totalSize)). Revise e clique em Limpar."
+        if cleaner.totalSize == 0 { return "Tudo limpinho por aqui ✨" }
+        return "\(formatBytes(cleaner.totalSize)) encontrados"
     }
 
     private func summary(_ theme: Theme) -> some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 22) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("ENCONTRADO")
-                    .font(.mono(10, .bold))
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundColor(theme.dim)
                 Text(formatBytes(cleaner.totalSize))
-                    .font(.mono(34, .black))
+                    .font(.arcade(32, .heavy))
                     .foregroundColor(theme.text)
-                    .neonGlow(theme.primary, radius: 6)
+                    .neonGlow(theme.primary, radius: 5)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("MARCADO PARA LIMPAR: \(formatBytes(cleaner.selectedSize))")
-                        .font(.mono(11, .bold))
+                    Text("Selecionado: \(formatBytes(cleaner.selectedSize))")
+                        .font(.arcade(13, .bold))
                         .foregroundColor(theme.secondary)
                     Spacer()
-                    Button(cleaner.allSelected ? "Desmarcar todos" : "Selecionar todos") {
+                    Button(cleaner.allSelected ? "Desmarcar tudo" : "Selecionar tudo") {
+                        SoundFX.shared.play(.toggle)
                         if cleaner.allSelected { cleaner.deselectAll() } else { cleaner.selectAll() }
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.accent))
@@ -162,26 +157,24 @@ struct CleanView: View {
                 NeonProgressBar(theme: theme, value: cleaner.totalSize > 0 ? Double(cleaner.selectedSize) / Double(cleaner.totalSize) : 0)
             }
         }
-        .padding(16)
-        .neonPanel(theme, color: theme.secondary)
+        .padding(18)
+        .vintagePanel(theme, color: theme.secondary, lit: cleaner.selectedSize > 0)
     }
 
     @ViewBuilder
-    private func section(_ theme: Theme, group: CategoryGroup, title: String, subtitle: String, color: Color) -> some View {
+    private func section(_ theme: Theme, group: CategoryGroup, title: String, helpText: String, color: Color) -> some View {
         let results = cleaner.resultsIn(group)
         if !results.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    PanelLED(color: color, on: true)
                     Text(title)
-                        .font(.mono(13, .black))
+                        .font(.system(size: 16, weight: .heavy, design: .rounded))
                         .foregroundColor(color)
-                        .neonGlow(color, radius: 4)
-                    Text(subtitle)
-                        .font(.mono(10))
-                        .foregroundColor(theme.dim)
-                    Spacer()
+                    HelpButton(theme: theme, text: helpText, compact: true)
+                    Rectangle().fill(color.opacity(0.2)).frame(height: 1)
                     Text(formatBytes(results.reduce(0) { $0 + $1.totalSize }))
-                        .font(.mono(12, .bold))
+                        .font(.arcade(13, .bold))
                         .foregroundColor(theme.text)
                 }
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
@@ -198,17 +191,12 @@ struct CleanView: View {
     private func fdaBanner(_ theme: Theme) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "lock.open.trianglebadge.exclamationmark")
-                .font(.system(size: 22))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundColor(theme.danger)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Libere a limpeza completa")
-                    .font(.mono(12, .bold))
-                    .foregroundColor(theme.text)
-                Text("Sem “Acesso Total ao Disco”, o macOS esconde a Lixeira, o WhatsApp e outros lugares que mais acumulam lixo.")
-                    .font(.mono(10))
-                    .foregroundColor(theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Libere o Acesso Total ao Disco para limpar também Lixeira e WhatsApp.")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundColor(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Como liberar") { showFDAHelp = true }
                 .buttonStyle(NeonButtonStyle(color: theme.danger, prominent: true))
@@ -219,27 +207,28 @@ struct CleanView: View {
 
     private func footer(_ theme: Theme) -> some View {
         HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("SELECIONADO")
-                    .font(.mono(10, .bold))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PRONTO PARA LIMPAR")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundColor(theme.dim)
-                Text("\(formatBytes(cleaner.selectedSize))  •  \(cleaner.selectedCount) itens")
-                    .font(.mono(17, .black))
+                Text("\(formatBytes(cleaner.selectedSize))  ·  \(cleaner.selectedCount) itens")
+                    .font(.arcade(18, .heavy))
                     .foregroundColor(theme.text)
             }
             Spacer()
             HStack(spacing: 6) {
                 Image(systemName: app.safeMode ? "lock.shield.fill" : "exclamationmark.shield")
-                Text(app.safeMode ? "Modo seguro ligado" : "Modo seguro desligado")
-                    .font(.mono(10))
+                Text(app.safeMode ? "Modo seguro" : "Modo direto")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                HelpButton(theme: theme, text: "Modo seguro ligado: itens pessoais (WhatsApp, instaladores e apps) vão para a Lixeira. Caches são apagados direto para liberar espaço na hora.", compact: true)
             }
             .foregroundColor(app.safeMode ? theme.primary : theme.danger)
-            .help("Modo seguro: itens pessoais (WhatsApp, instaladores, apps) vão para a Lixeira. Caches e temporários são apagados direto, para liberar espaço de verdade.")
+
             Button {
                 showConfirm = true
             } label: {
-                Label("Limpar agora", systemImage: "bolt.fill")
-                    .frame(minWidth: 170)
+                Label("Limpar agora", systemImage: "sparkles")
+                    .frame(minWidth: 165)
             }
             .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true, big: true))
             .keyboardShortcut(.defaultAction)
@@ -247,8 +236,8 @@ struct CleanView: View {
         }
         .padding(.horizontal, 26)
         .padding(.vertical, 14)
-        .background(theme.panel.opacity(0.8))
-        .overlay(Rectangle().fill(theme.primary.opacity(0.4)).frame(height: 1), alignment: .top)
+        .background(theme.panel.opacity(0.9))
+        .overlay(Rectangle().fill(theme.primary.opacity(0.35)).frame(height: 1), alignment: .top)
     }
 }
 
@@ -357,7 +346,7 @@ struct HackerLog: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         Text(line)
-                            .font(.mono(11))
+                            .font(.code(11))
                             .foregroundColor(line.hasPrefix(">") ? theme.primary : theme.text.opacity(0.75))
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -371,12 +360,12 @@ struct HackerLog: View {
                 proxy.scrollTo(count - 1, anchor: .bottom)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.primary.opacity(0.35), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.primary.opacity(0.35), lineWidth: 1))
     }
 }
 
-// MARK: - Card de categoria
+// MARK: - Card de categoria (seleção visual v5.1)
 
 struct CategoryCard: View {
     @EnvironmentObject var app: AppState
@@ -393,75 +382,91 @@ struct CategoryCard: View {
     var body: some View {
         let theme = app.theme
         let state = cleaner.state(of: result)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(theme.primary.opacity(0.12))
-                    Image(systemName: result.definition.symbol)
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(theme.primary)
-                        .neonGlow(theme.primary, radius: 4)
-                }
-                .frame(width: 52, height: 52)
-                VStack(alignment: .leading, spacing: 5) {
+        let isPicked = state != .off
+        let cardAccent: Color = result.items.isEmpty ? theme.dim : (isPicked ? theme.primary : theme.accent)
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                CRTIcon(theme: theme, symbol: result.definition.symbol, color: cardAccent, size: 46, lit: isPicked)
+
+                VStack(alignment: .leading, spacing: 4) {
                     Text(result.definition.title)
-                        .font(.mono(13, .bold))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundColor(theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    HStack(spacing: 6) {
                         if result.definition.id == "trash" || result.definition.id == "voltrash" {
-                            modeIcon("flame.fill", theme.danger, "Apaga de vez (definitivo)")
+                            Pill("Definitivo", color: theme.danger)
                         } else if DiskScanner.effectiveMode(for: result.definition, safeMode: app.safeMode) == .moveToTrash {
-                            modeIcon("trash.fill", theme.accent, "Vai para a Lixeira (dá para recuperar)")
+                            Pill("Lixeira", color: theme.accent)
                         } else {
-                            modeIcon("bolt.fill", theme.primary, "Apaga e libera na hora (o Mac recria sozinho)")
+                            Pill("Seguro", color: theme.secondary)
                         }
                         if result.items.contains(where: { $0.inUse }) {
-                            modeIcon("exclamationmark.triangle.fill", theme.danger, "Tem app aberto usando: feche para limpar tudo")
+                            Pill("App aberto", color: theme.danger)
                         }
                     }
                 }
-                Spacer()
-                HelpButton(theme: theme, text: result.definition.detail)
-                NeonCheckBox(theme: theme, state: state) { cleaner.toggleCategory(result) }
-                    .disabled(result.items.isEmpty || cleaner.isBusy)
+                Spacer(minLength: 4)
+                HelpButton(theme: theme, text: result.definition.detail, compact: true)
             }
-            HStack(alignment: .lastTextBaseline) {
-                Text(result.items.isEmpty ? "—" : formatBytes(result.totalSize))
-                    .font(.mono(24, .black))
-                    .foregroundColor(result.items.isEmpty ? theme.dim : theme.text)
-                    .neonGlow(result.items.isEmpty ? .clear : theme.primary, radius: 4)
-                Text(result.items.isEmpty ? "nada a limpar" : "\(result.items.count) itens")
-                    .font(.mono(10))
-                    .foregroundColor(theme.dim)
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(result.items.isEmpty ? "Vazio" : formatBytes(result.totalSize))
+                        .font(.arcade(22, .heavy))
+                        .foregroundColor(result.items.isEmpty ? theme.dim : (isPicked ? theme.primary : theme.text))
+                    Text(result.items.isEmpty ? "nada para limpar" : "\(result.items.count) itens")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundColor(theme.dim)
+                }
+
                 Spacer()
+
                 if !result.items.isEmpty {
-                    Button(isExpanded ? "Ocultar" : "Ver itens") { onToggleExpand() }
+                    Button(isExpanded ? "Ocultar" : "Ver") { onToggleExpand() }
                         .buttonStyle(.borderless)
-                        .font(.mono(11, .bold))
-                        .foregroundColor(theme.primary)
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundColor(theme.dim)
+
+                    // Botão de seleção tátil e bonito
+                    Button {
+                        SoundFX.shared.play(.toggle)
+                        cleaner.toggleCategory(result)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: state == .on ? "checkmark.circle.fill" : (state == .mixed ? "minus.circle.fill" : "circle"))
+                                .font(.system(size: 14, weight: .bold))
+                            Text(state == .off ? "Marcar" : "Marcado")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                        }
+                        .foregroundColor(isPicked ? Color.black : theme.text)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(isPicked ? theme.primary : theme.background.opacity(0.65)))
+                        .overlay(Capsule().stroke(isPicked ? theme.primary : theme.dim.opacity(0.4), lineWidth: 1.2))
+                        .shadow(color: isPicked ? theme.primary.opacity(0.55) : .clear, radius: 6)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(cleaner.isBusy)
                 }
             }
-            .padding(.top, 10)
 
             if result.needsPermission {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.fill").foregroundColor(theme.danger)
-                    Text("O macOS bloqueou esta pasta. Ative o TurboClean em “Acesso Total ao Disco”.")
-                        .font(.mono(10))
+                    Text("Ative em Acesso Total ao Disco.")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundColor(theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Abrir Ajustes") { cleaner.openFullDiskAccessSettings() }
+                    Button("Liberar") { cleaner.openFullDiskAccessSettings() }
                         .buttonStyle(NeonButtonStyle(color: theme.danger))
                 }
-                .padding(.top, 10)
             }
 
             if isExpanded && !result.items.isEmpty {
-                Rectangle().fill(theme.primary.opacity(0.25)).frame(height: 1).padding(.vertical, 10)
-                VStack(spacing: 2) {
+                Rectangle().fill(theme.primary.opacity(0.22)).frame(height: 1)
+                VStack(spacing: 4) {
                     ForEach(Array(result.items.prefix(maxVisibleItems))) { item in
                         HStack(spacing: 8) {
                             NeonCheckBox(theme: theme, state: cleaner.isSelected(item) ? .on : .off) { cleaner.toggle(item) }
@@ -469,20 +474,20 @@ struct CategoryCard: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 5) {
                                     Text(item.name)
-                                        .font(.mono(11, .semibold))
+                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
                                         .foregroundColor(theme.text)
                                         .lineLimit(1)
-                                    if item.inUse { Pill("app aberto", color: theme.danger) }
+                                    if item.inUse { Pill("aberto", color: theme.danger) }
                                 }
                                 Text(item.subtitle)
-                                    .font(.mono(9))
+                                    .font(.system(size: 10, design: .rounded))
                                     .foregroundColor(theme.dim)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
                             Spacer()
                             Text(formatBytes(item.size))
-                                .font(.mono(11))
+                                .font(.arcade(11, .bold))
                                 .foregroundColor(theme.text)
                             Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([item.url])
@@ -496,7 +501,7 @@ struct CategoryCard: View {
                     }
                     if result.items.count > maxVisibleItems {
                         Text("+ \(result.items.count - maxVisibleItems) itens menores")
-                            .font(.mono(10))
+                            .font(.system(size: 10, design: .rounded))
                             .foregroundColor(theme.dim)
                     }
                 }
@@ -518,20 +523,12 @@ struct CategoryCard: View {
             }
             lastSize = newSize
         }
-        .neonPanel(theme, color: state == .off ? (hovering ? theme.accent : theme.dim) : theme.primary, glow: state != .off || hovering)
+        .vintagePanel(theme, color: isPicked ? theme.primary : (hovering ? theme.accent : theme.dim), lit: isPicked)
         .scaleEffect(hovering ? 1.012 : 1)
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.14), value: hovering)
         .onHover { inside in
             hovering = inside
             if inside { SoundFX.shared.play(.hover, minInterval: 0.06) }
         }
-    }
-
-    private func modeIcon(_ symbol: String, _ color: Color, _ help: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundColor(color)
-            .neonGlow(color, radius: 3)
-            .help(help)
     }
 }

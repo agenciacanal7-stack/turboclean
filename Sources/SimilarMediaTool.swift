@@ -417,32 +417,51 @@ struct SimilarMediaView: View {
     }
 }
 
-/// Botão "?" que explica uma função.
+/// Botão "?" que explica uma função de forma limpa e rápida.
 struct HelpButton: View {
     let theme: Theme
     let text: String
+    var compact: Bool = false
     @State private var show = false
+    @State private var hover = false
 
     var body: some View {
         Button {
             SoundFX.shared.play(.click)
             show.toggle()
         } label: {
-            Image(systemName: "questionmark.circle.fill")
-                .font(.system(size: 18))
-                .foregroundColor(theme.accent)
-                .neonGlow(theme.accent, radius: 4)
+            ZStack {
+                Circle()
+                    .fill(theme.accent.opacity(hover || show ? 0.24 : 0.12))
+                Circle()
+                    .stroke(theme.accent.opacity(hover || show ? 0.85 : 0.4), lineWidth: 1)
+                Text("?")
+                    .font(.system(size: compact ? 11 : 13, weight: .heavy, design: .rounded))
+                    .foregroundColor(theme.accent)
+            }
+            .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
+            .scaleEffect(hover ? 1.08 : 1)
         }
         .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
         .help("O que é isso?")
         .popover(isPresented: $show, arrowEdge: .bottom) {
-            Text(text)
-                .font(.mono(11))
-                .foregroundColor(theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 320)
-                .padding(16)
-                .background(theme.panel)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "questionmark.circle.fill")
+                        .foregroundColor(theme.accent)
+                    Text("Para que serve")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundColor(theme.accent)
+                }
+                Text(text)
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundColor(theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 300, alignment: .leading)
+            .padding(16)
+            .background(theme.panel)
         }
     }
 }

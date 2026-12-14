@@ -1,9 +1,10 @@
-**TurboClean 5.0: Visual Arcade Vintage em grade, Radar IA automático e app muito mais limpo**
+**TurboClean 5.1: Nova tipografia, destaque gigante para Limpeza, HDs mais bonitos, Fliperama turbinado e Ajustes por assunto**
 
-- ⚡ **Nova logo Arcade Vintage**: emblema retrô limpo e marcante no Dock e no topo do app.
-- 🏠 **Início único e organizado**: tudo em caixinhas bem separadas (grades), com menos texto e foco total.
-- 🧠 **Radar IA automático (Gemini)**: o app observa seu Mac sozinho e sugere melhorias de performance sem você precisar perguntar nada.
-- 🗂️ **Menu enxuto**: saíram a Busca por conteúdo, o Mapa do Disco e a tela duplicada de início.
-- 📦 **Pesados & Clones em grade**: Arquivos Grandes, Duplicados, Fotos Parecidas e Cópias entre HDs reunidos em abas limpas.
-- 📊 **Desempenho prático**: apps abertos em caixinhas com selo "PESADO" e botão direto para fechar.
-- 🔧 **Manutenção unificada**: Inicialização, Saúde do Disco, Oficina e Modo Mac Novo num só lugar.
+- 🔤 **Nova tipografia limpa**: saiu a fonte monoespaçada pesada e entrou uma fonte arredondada moderna e fácil de ler.
+- ✨ **Fazer a Limpeza em destaque gigante**: ícone e botão grandões no Início como coração do app, com o restante mais sutil e menos texto.
+- ❓ **Menos texto, mais clareza**: explicações agora ficam escondidas no botão **?** — clique só quando quiser lembrar o que faz.
+- 🏠 **Clique na logo volta ao Início**: tocar na logo da barra lateral leva direto para a tela inicial.
+- 💾 **Dispositivos e HDs conectados redesenhados**: seção separada e super caprichada na Limpeza, com seleção tátil mais bonita.
+- 🕹️ **Fliperama com cara de fliperama**: marquise neon com LEDs, placar iluminado e 4 abas organizadas.
+- ⚙️ **Ajustes separados por assunto**: Visual, IA & Voz, Segurança, Automático e Atualizações clicáveis.
+- 🕒 **Histórico discreto**: movido para um botão sutil no rodapé da barra lateral.

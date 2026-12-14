@@ -270,29 +270,30 @@ struct AISuggestionsStrip: View {
 
     var body: some View {
         let theme = app.theme
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 PanelLED(color: advisor.usedGemini ? theme.accent : theme.primary, on: true)
-                Text(advisor.usedGemini ? "RADAR IA · SUGESTÕES DE PERFORMANCE" : "RADAR DE PERFORMANCE")
-                    .font(.mono(11, .black))
+                Text(advisor.usedGemini ? "Sugestões da IA" : "Radar de performance")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundColor(theme.dim)
                 if advisor.usedGemini {
-                    Text("GEMINI AUTO")
-                        .font(.mono(9, .black))
+                    Text("Gemini Auto")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
                         .foregroundColor(theme.background)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Capsule().fill(theme.accent))
                 }
+                HelpButton(theme: theme, text: "O TurboClean observa seu Mac automaticamente (disco, memória e apps abertos) e sugere o que traz mais performance agora, sem você precisar perguntar nada.", compact: true)
                 if advisor.isObservingAI {
                     ProgressView().scaleEffect(0.6).frame(width: 14, height: 14)
                 }
-                Rectangle().fill(theme.dim.opacity(0.25)).frame(height: 1)
+                Rectangle().fill(theme.dim.opacity(0.2)).frame(height: 1)
                 Button {
                     SoundFX.shared.play(.click)
                     advisor.observe(forceAI: true)
                 } label: {
                     Label("Reanalisar", systemImage: "arrow.clockwise")
-                        .font(.mono(10, .bold))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                 }
                 .buttonStyle(.borderless)
                 .foregroundColor(theme.primary)
@@ -314,7 +315,7 @@ struct AISuggestionsStrip: View {
                 CRTIcon(theme: theme, symbol: item.symbol, color: c, size: 42, lit: item.severity == .warning)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.mono(13, .black))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundColor(theme.text)
                         .lineLimit(2)
                     Text(item.detail)

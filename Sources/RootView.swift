@@ -161,25 +161,29 @@ struct SidebarView: View {
     var body: some View {
         let theme = app.theme
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                TurboLogoBadge(theme: theme, size: 40)
-                if expanded {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("TURBO")
-                            .font(.mono(18, .black))
-                            .foregroundColor(theme.primary)
-                        + Text("CLEAN")
-                            .font(.mono(18, .black))
-                            .foregroundColor(theme.secondary)
-                        Text("v\(UpdateManager.shared.currentVersion) // ARCADE")
-                            .font(.mono(9))
-                            .foregroundColor(theme.dim)
+            // Logo clicável -> volta sempre para o Início
+            Button {
+                if app.section != .home { SoundFX.shared.play(.click) }
+                app.section = .home
+            } label: {
+                HStack(spacing: 10) {
+                    TurboLogoBadge(theme: theme, size: 40)
+                    if expanded {
+                        VStack(alignment: .leading, spacing: 0) {
+                            (Text("Turbo").foregroundColor(theme.primary) + Text("Clean").foregroundColor(theme.secondary))
+                                .font(.system(size: 19, weight: .heavy, design: .rounded))
+                            Text("v\(UpdateManager.shared.currentVersion) · Arcade")
+                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .foregroundColor(theme.dim)
+                        }
+                        .fixedSize()
+                        .transition(.opacity)
                     }
-                    .fixedSize()
-                    .transition(.opacity)
                 }
+                .contentShape(Rectangle())
             }
-            .neonGlow(theme.primary, radius: 3)
+            .buttonStyle(.plain)
+            .help("Voltar para o Início")
             .padding(.top, 8)
 
             XPBar(theme: theme, compact: !expanded)
@@ -192,13 +196,13 @@ struct SidebarView: View {
                         if !group.title.isEmpty {
                             if expanded {
                                 Text(group.title)
-                                    .font(.mono(9, .bold))
-                                    .foregroundColor(theme.dim)
-                                    .padding(.top, 8)
+                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                    .foregroundColor(theme.dim.opacity(0.85))
+                                    .padding(.top, 10)
                                     .padding(.leading, 10)
                                     .fixedSize()
                             } else {
-                                Rectangle().fill(theme.dim.opacity(0.3)).frame(width: 24, height: 1)
+                                Rectangle().fill(theme.dim.opacity(0.25)).frame(width: 24, height: 1)
                                     .padding(.vertical, 6).padding(.leading, 9)
                             }
                         }
@@ -211,34 +215,54 @@ struct SidebarView: View {
 
             Spacer(minLength: 4)
 
+            // Ações secundárias sutis no rodapé (Histórico discreto + Ajustes)
+            if expanded {
+                HStack(spacing: 8) {
+                    subtleFooterButton(.history, label: "Histórico", theme: theme)
+                    subtleFooterButton(.settings, label: "Ajustes", theme: theme)
+                }
+                .padding(.bottom, 6)
+            } else {
+                VStack(spacing: 4) {
+                    subtleFooterIcon(.history, theme: theme)
+                    subtleFooterIcon(.settings, theme: theme)
+                }
+                .padding(.bottom, 4)
+            }
+
             if let volume = app.selectedVolume {
                 if expanded {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(volume.name.uppercased(), systemImage: volume.symbol)
-                            .font(.mono(10, .bold))
-                            .foregroundColor(theme.dim)
-                            .lineLimit(1)
+                        HStack {
+                            Label(volume.name, systemImage: volume.symbol)
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundColor(theme.dim)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(Int((volume.freeFraction * 100).rounded()))%")
+                                .font(.arcade(10, .bold))
+                                .foregroundColor(theme.primary)
+                        }
                         NeonProgressBar(theme: theme, value: 1 - volume.freeFraction)
                             .frame(height: 8)
                         Text("\(formatBytes(volume.free)) livres")
-                            .font(.mono(11, .bold))
+                            .font(.arcade(11, .bold))
                             .foregroundColor(theme.text)
                     }
                     .padding(10)
                     .neonPanel(theme, glow: false)
                 } else {
-                    // Medidor vertical do disco
                     VStack(spacing: 4) {
                         ZStack(alignment: .bottom) {
                             Capsule().fill(theme.dim.opacity(0.25))
                             Capsule()
                                 .fill(LinearGradient(colors: [theme.primary, theme.secondary], startPoint: .bottom, endPoint: .top))
-                                .frame(height: 70 * CGFloat(1 - volume.freeFraction))
+                                .frame(height: 54 * CGFloat(1 - volume.freeFraction))
                                 .neonGlow(theme.secondary, radius: 4)
                         }
-                        .frame(width: 10, height: 70)
+                        .frame(width: 8, height: 54)
                         Text("\(Int((volume.freeFraction * 100).rounded()))%")
-                            .font(.mono(9, .bold))
+                            .font(.arcade(9, .bold))
                             .foregroundColor(theme.text)
                     }
                     .frame(width: 40)
@@ -249,8 +273,49 @@ struct SidebarView: View {
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(theme.panel.opacity(expanded ? 0.97 : 0.6))
+        .background(theme.panel.opacity(expanded ? 0.97 : 0.65))
         .clipped()
+    }
+
+    private func subtleFooterButton(_ section: AppSection, label: String, theme: Theme) -> some View {
+        let selected = app.section == section
+        return Button {
+            if app.section != section { SoundFX.shared.play(.click) }
+            app.section = section
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: section.symbol).font(.system(size: 12, weight: .semibold))
+                Text(label).font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
+            }
+            .foregroundColor(selected ? theme.background : theme.dim)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? theme.primary : theme.background.opacity(0.45))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(selected ? theme.primary : theme.dim.opacity(0.22), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func subtleFooterIcon(_ section: AppSection, theme: Theme) -> some View {
+        let selected = app.section == section
+        return Button {
+            if app.section != section { SoundFX.shared.play(.click) }
+            app.section = section
+        } label: {
+            Image(systemName: section.symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(selected ? theme.background : theme.dim)
+                .frame(width: 38, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8).fill(selected ? theme.primary : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .help(section.title)
     }
 
     private func sidebarButton(_ section: AppSection, theme: Theme) -> some View {
@@ -265,20 +330,20 @@ struct SidebarView: View {
                     .frame(width: 24, height: 24)
                 if expanded {
                     Text(section.title)
-                        .font(.mono(12, selected ? .bold : .regular))
+                        .font(.system(size: 13, weight: selected ? .bold : .medium, design: .rounded))
                         .lineLimit(1)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             .foregroundColor(selected ? theme.background : theme.text)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(selected ? theme.primary : Color.clear)
             )
-            .shadow(color: selected ? theme.primary.opacity(0.8) : .clear, radius: 8)
+            .shadow(color: selected ? theme.primary.opacity(0.6) : .clear, radius: 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -286,7 +351,7 @@ struct SidebarView: View {
     }
 }
 
-// MARK: - Seletor de disco
+// MARK: - Seletor de discos conectados (redesenhado na v5.1)
 
 struct VolumePicker: View {
     @EnvironmentObject var app: AppState
@@ -295,28 +360,56 @@ struct VolumePicker: View {
 
     var body: some View {
         let theme = app.theme
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                PanelLED(color: theme.primary, on: true)
+                Text("DISPOSITIVOS E HDS CONECTADOS")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundColor(theme.dim)
+                HelpButton(theme: theme, text: "Clique em qualquer disco (Mac ou HD externo) para escolher onde fazer a limpeza. Nos HDs externos você também pode ejetar com segurança.", compact: true)
+                Spacer()
+                Button {
+                    SoundFX.shared.play(.click)
+                    app.refreshVolumes()
+                } label: {
+                    Label("Atualizar discos", systemImage: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                }
+                .buttonStyle(.borderless)
+                .foregroundColor(theme.dim)
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
                     ForEach(app.volumes) { volume in
                         DiskCartridge(theme: theme, volume: volume, selected: volume.id == app.selectedVolumeID) {
                             guard volume.id != app.selectedVolumeID else { return }
                             SoundFX.shared.play(.whoosh)
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { app.selectedVolumeID = volume.id }
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { app.selectedVolumeID = volume.id }
                             onChange?()
                         } onEject: {
                             eject(volume)
                         }
                     }
-                    EmptyDiskSlot(theme: theme) { app.refreshVolumes() }
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 4)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 2)
             }
+
             if let ejectMessage {
-                Text(ejectMessage).font(.mono(10)).foregroundColor(theme.dim)
+                HStack(spacing: 8) {
+                    Image(systemName: "eject.circle.fill").foregroundColor(theme.secondary)
+                    Text(ejectMessage).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundColor(theme.text)
+                    Spacer()
+                    Button { self.ejectMessage = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless).foregroundColor(theme.dim)
+                }
+                .padding(10)
+                .neonPanel(theme, color: theme.secondary, glow: false)
             }
         }
+        .padding(16)
+        .vintagePanel(theme, color: theme.primary)
     }
 
     private func eject(_ volume: VolumeInfo) {
@@ -332,7 +425,7 @@ struct VolumePicker: View {
     }
 }
 
-/// Disco como um "cartucho de energia": tanque de líquido mostra o quanto está cheio.
+/// Card de disco/HD conectado no estilo cartucho Arcade Vintage refinado.
 struct DiskCartridge: View {
     let theme: Theme
     let volume: VolumeInfo
@@ -342,86 +435,114 @@ struct DiskCartridge: View {
     @State private var hovering = false
 
     private var usedFraction: Double { 1 - volume.freeFraction }
-    private var levelColor: Color {
-        usedFraction > 0.9 ? theme.danger : (usedFraction > 0.75 ? Color.yellow : theme.primary)
+    private var accentColor: Color {
+        if usedFraction > 0.88 { return theme.danger }
+        return volume.isRoot ? theme.primary : theme.secondary
     }
-    private var kindLabel: String { volume.isRoot ? "SISTEMA" : (volume.isInternal ? "INTERNO" : "EXTERNO") }
+    private var kindLabel: String { volume.isRoot ? "MAC PRINCIPAL" : (volume.isInternal ? "INTERNO" : "HD EXTERNO") }
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 12) {
-                LiquidTank(fraction: usedFraction, color: levelColor, background: theme.background, animated: selected || hovering)
-                    .frame(width: 34, height: 78)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(accentColor.opacity(selected ? 0.24 : 0.12))
                         Image(systemName: volume.symbol)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(selected ? theme.primary : theme.dim)
-                        Text(kindLabel)
-                            .font(.mono(8, .black))
-                            .foregroundColor(theme.background)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Capsule().fill(selected ? theme.secondary : theme.dim))
-                        Spacer(minLength: 0)
-                        if selected {
-                            Circle().fill(theme.primary).frame(width: 7, height: 7)
-                                .shadow(color: theme.primary, radius: 4)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(selected ? accentColor : theme.dim)
+                            .shadow(color: selected ? accentColor.opacity(0.8) : .clear, radius: 6)
+                    }
+                    .frame(width: 44, height: 44)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(kindLabel)
+                                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                .foregroundColor(selected ? theme.background : theme.text)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Capsule().fill(selected ? accentColor : theme.dim.opacity(0.3)))
+                            if selected {
+                                PanelLED(color: accentColor, on: true)
+                            }
+                        }
+                        Text(volume.name)
+                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .foregroundColor(theme.text)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(formatBytes(volume.free))
+                            .font(.arcade(18, .heavy))
+                            .foregroundColor(selected ? accentColor : theme.text)
+                        Text("livres")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundColor(theme.dim)
+                        Spacer()
+                        Text("\(Int((usedFraction * 100).rounded()))% usado")
+                            .font(.arcade(10, .bold))
+                            .foregroundColor(theme.dim)
+                    }
+
+                    // Barra de espaço elegante
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(theme.dim.opacity(0.22))
+                            Capsule()
+                                .fill(LinearGradient(colors: [accentColor, accentColor.opacity(0.65)], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(6, geo.size.width * CGFloat(usedFraction)))
+                                .shadow(color: selected ? accentColor.opacity(0.6) : .clear, radius: 4)
                         }
                     }
-                    Text(volume.name)
-                        .font(.mono(12, .black))
-                        .foregroundColor(theme.text)
-                        .lineLimit(1)
-                    HStack(alignment: .lastTextBaseline, spacing: 4) {
-                        ArcadeNumber(bytes: volume.free, color: selected ? theme.primary : theme.text, height: 15)
-                    }
-                    Text("livres de \(formatBytes(volume.total))")
-                        .font(.mono(9))
+                    .frame(height: 7)
+
+                    Text("Total: \(formatBytes(volume.total))")
+                        .font(.arcade(10, .medium))
                         .foregroundColor(theme.dim)
                 }
-                .frame(width: 128, alignment: .leading)
             }
-            .padding(12)
+            .padding(14)
+            .frame(width: 245, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: [theme.panel, theme.background], startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [theme.panel, theme.background.opacity(0.95)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(selected ? theme.primary : theme.dim.opacity(hovering ? 0.7 : 0.3), lineWidth: selected ? 2 : 1)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(selected ? accentColor : theme.dim.opacity(hovering ? 0.6 : 0.25), lineWidth: selected ? 2 : 1)
             )
-            .overlay(alignment: .top) {
-                // "Contatos" do cartucho
-                HStack(spacing: 3) {
-                    ForEach(0..<10, id: \.self) { _ in
-                        Rectangle().fill((selected ? theme.primary : theme.dim).opacity(0.5)).frame(width: 5, height: 3)
-                    }
-                }
-                .offset(y: -1)
-            }
-            .shadow(color: selected ? theme.primary.opacity(0.55) : .clear, radius: 12)
-            .offset(y: selected ? -4 : 0)
-            .scaleEffect(hovering && !selected ? 1.03 : 1)
+            .shadow(color: selected ? accentColor.opacity(0.38) : Color.black.opacity(0.3), radius: selected ? 12 : 5, y: 3)
+            .offset(y: selected ? -2 : 0)
+            .scaleEffect(hovering && !selected ? 1.02 : 1)
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
             if !volume.isRoot {
                 Button(action: onEject) {
                     Image(systemName: "eject.circle.fill")
-                        .font(.system(size: 18))
+                        .font(.system(size: 20))
                         .foregroundColor(theme.secondary)
                         .background(Circle().fill(theme.background))
                 }
                 .buttonStyle(.plain)
                 .help("Ejetar \(volume.name) com segurança")
-                .offset(x: 6, y: -6)
+                .padding(8)
             }
         }
         .onHover { h in
             withAnimation(.easeOut(duration: 0.15)) { hovering = h }
             if h { SoundFX.shared.play(.hover, minInterval: 0.08) }
         }
-        .help("\(volume.name): \(Int((usedFraction * 100).rounded()))% ocupado")
     }
 }
 
