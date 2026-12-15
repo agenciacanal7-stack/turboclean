@@ -638,12 +638,12 @@ final class OFFTimeStore: ObservableObject {
         var event = AEDesc()
         var reply = AEDesc()
 
-        var err = AECreateDesc(DescType(typeProcessSerialNumber), &psn, MemoryLayout<ProcessSerialNumber>.size, &target)
+        var err: OSStatus = OSStatus(AECreateDesc(DescType(typeProcessSerialNumber), &psn, MemoryLayout<ProcessSerialNumber>.size, &target))
         if err == noErr {
-            err = AECreateAppleEvent(AEEventClass(kCoreEventClass), eventID, &target, AEReturnID(kAutoGenerateReturnID), AETransactionID(kAnyTransactionID), &event)
+            err = OSStatus(AECreateAppleEvent(AEEventClass(kCoreEventClass), eventID, &target, AEReturnID(kAutoGenerateReturnID), AETransactionID(kAnyTransactionID), &event))
         }
         if err == noErr {
-            err = AESendMessage(&event, &reply, AESendMode(kAENoReply), kAEDefaultTimeout)
+            err = AESendMessage(&event, &reply, AESendMode(kAENoReply), Int(kAEDefaultTimeout))
         }
         AEDisposeDesc(&target)
         AEDisposeDesc(&event)
