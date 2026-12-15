@@ -60,6 +60,7 @@ struct RootView: View {
                         case .uninstaller: UninstallerView()
                         case .monitor: MonitorView()
                         case .maintenance: MaintenanceHubView()
+                        case .offtime: OFFTimeView()
                         case .arcade: ArcadeView()
                         case .history: HistoryView()
                         case .settings: SettingsView()

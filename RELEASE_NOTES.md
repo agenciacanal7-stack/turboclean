@@ -1,10 +1,7 @@
-**TurboClean 5.3: Limpeza profunda cirúrgica (L1 a L9)**
+**TurboClean 5.3: Módulo OFFTime integrado (Controle de Energia)**
 
-- 🛠️ **Programação, Homebrew & IA**: agora limpa caches de Homebrew, pip, uv, Yarn, CocoaPods, SwiftPM, Cargo e Go além do Xcode/npm.
-- 🎮 **Apps pesados**: caches temporários de Spotify, Steam, Zoom e Microsoft Teams.
-- 🖼️ **Miniaturas, Quick Look e Fontes**: limpa caches de ícones, fontes e pré-visualizações do macOS.
-- 🪟 **Janelas salvas e caches de rede**: limpa sobras com mais de 14 dias.
-- ⏱️ **Snapshots do Time Machine direto na Limpeza**: libera espaço preso no SSD com 1 clique.
-- 📎 **Anexos antigos do Mensagens e Mail**: acha vídeos e PDFs pesados com +90 dias (vai para a Lixeira).
-- 🧹 **Pastas vazias, `.DS_Store` e instaladores na Mesa**: pente-fino em Downloads e Mesa.
-- 🎯 **Filtro Lixo Real**: esconde o que está vazio (< 1 MB) e ordena do maior para o menor.
+- ⏱️ **Temporizador OFFTime**: contagem regressiva com anel neon para avisar, ativar Blackout, desligar ou reiniciar com segurança.
+- 🛡️ **Safe Shutdown**: ejeta HDs e SSDs externos sem forçar (com proteção de boot/app) antes de liberar o desligamento ou reinício.
+- 👁️ **Smart Finish**: monitora um aplicativo ou PID em execução e avisa, desliga ou reinicia quando ele encerrar.
+- 🌑 **Blackout Total**: preto absoluto (`#000000`) com mouse oculto e sem cortar energia dos hubs USB; basta mexer o mouse para restaurar.
+- 🔔 **Smart Alert & Barra de Menus**: aviso antecipado de 60s com botões rápidos de **Adiar +5 min** e **Cancelar** no app e no menu superior.

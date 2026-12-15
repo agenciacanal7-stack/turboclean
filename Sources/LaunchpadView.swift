@@ -317,6 +317,15 @@ struct LaunchpadView: View {
                     ) {
                         app.section = .arcade
                     }
+
+                    VintageTile(
+                        theme: theme, number: 0,
+                        title: "OFFTime",
+                        helpText: "Temporizador, ejeção segura de discos, Smart Finish, Blackout total e Smart Alert.",
+                        symbol: "power.circle.fill", color: theme.secondary
+                    ) {
+                        app.section = .offtime
+                    }
                 }
             }
             .padding(26)

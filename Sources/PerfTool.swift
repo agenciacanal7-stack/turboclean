@@ -690,6 +690,7 @@ struct MiniPanelView: View {
     @EnvironmentObject var cleaner: CleanerStore
     @EnvironmentObject var history: HistoryStore
     @EnvironmentObject var background: BackgroundService
+    @EnvironmentObject var offtime: OFFTimeStore
     @ObservedObject var awake = KeepAwake.shared
     @ObservedObject var forecast = DiskForecast.shared
     @Environment(\.openWindow) private var openWindow
@@ -728,6 +729,24 @@ struct MiniPanelView: View {
                 Label("Disco cheio em ~\(d) dias", systemImage: "calendar.badge.exclamationmark")
                     .font(.mono(10, .bold)).foregroundColor(d < 14 ? theme.danger : Color.yellow)
             }
+            if offtime.isBusy || offtime.blackoutActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "power.circle.fill").foregroundColor(theme.secondary)
+                    Text(offtime.running || offtime.paused ? "OFFTime: \(offtime.clockText)" : "OFFTime: \(offtime.stateLabel)")
+                        .font(.mono(10, .bold)).foregroundColor(theme.text)
+                    Spacer()
+                    if offtime.running && offtime.selectedAction.isPowerOff && !offtime.ejecting {
+                        Button("+5m") { offtime.delayFiveMinutes() }
+                            .buttonStyle(.borderless)
+                            .font(.mono(10, .black))
+                            .foregroundColor(theme.accent)
+                    }
+                    Button("Cancelar") { offtime.cancelAll() }
+                        .buttonStyle(.borderless)
+                        .font(.mono(10, .black))
+                        .foregroundColor(theme.danger)
+                }
+            }
             if let msg = background.lastMessage {
                 Text(msg).font(.mono(9)).foregroundColor(theme.dim).lineLimit(2)
             }
@@ -739,9 +758,9 @@ struct MiniPanelView: View {
                     background.quickClean(automatic: false)
                 }
                 .disabled(background.isQuickCleaning)
-                miniButton(theme, "Turbo", "speedometer", theme.primary) {
+                miniButton(theme, "OFFTime", "power.circle.fill", theme.primary) {
+                    app.section = .offtime
                     openMain()
-                    app.showTurbo = true
                 }
             }
             HStack(spacing: 8) {

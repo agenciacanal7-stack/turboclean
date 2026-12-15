@@ -1,9 +1,14 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        OFFTimeStore.shared.shutdownCleanup()
     }
 }
 
@@ -26,6 +31,7 @@ struct TurboCleanApp: App {
     @StateObject private var mover = MoveStore()
     @StateObject private var crossDupes = CrossDupesStore()
     @StateObject private var advisor = PerformanceAdvisor()
+    @StateObject private var offtime = OFFTimeStore.shared
 
     var body: some Scene {
         Window("TurboClean", id: "main") {
@@ -45,6 +51,7 @@ struct TurboCleanApp: App {
                 .environmentObject(mover)
                 .environmentObject(crossDupes)
                 .environmentObject(advisor)
+                .environmentObject(offtime)
                 .onAppear {
                     Watchdog.shared.start()
                     DiskForecast.shared.sample()
@@ -100,6 +107,7 @@ struct TurboCleanApp: App {
                 .environmentObject(cleaner)
                 .environmentObject(history)
                 .environmentObject(background)
+                .environmentObject(offtime)
         } label: {
             Image(nsImage: menuGraph.image)
         }
