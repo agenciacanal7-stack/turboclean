@@ -54,6 +54,12 @@ struct OFFRunningApp: Identifiable, Hashable {
     var id: Int32 { pid }
 }
 
+struct OFFExternalDisk: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let sizeBytes: Int64
+}
+
 // MARK: - Janela de Blackout Total (#000000 puro)
 
 private final class BlackoutWindow: NSWindow {
@@ -85,6 +91,9 @@ final class OFFTimeStore: ObservableObject {
     @Published var warned: Bool = false
 
     // Safe Shutdown
+    @Published var externalDisks: [OFFExternalDisk] = []
+    @Published var selectedDiskIDs: Set<String> = []
+    @Published var scanningDisks: Bool = false
     @Published var ejecting: Bool = false
     @Published var ejectReady: Bool = false
     @Published var diskStatus: String = "Aguardando verificação"
@@ -492,14 +501,72 @@ final class OFFTimeStore: ObservableObject {
 
     // MARK: - Safe Shutdown (Ejeção normal + bloqueio de boot/app + Desligar/Reiniciar)
 
+    func refreshExternalDisks() {
+        guard !scanningDisks, !ejecting else { return }
+        scanningDisks = true
+        diskError = nil
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let appVolumeMount = Self.volumePathForApp()
+            let disks = Self.detectSafeExternalDiskDetails(appVolumeMount: appVolumeMount)
+
+            Task { @MainActor in
+                guard let self else { return }
+                self.scanningDisks = false
+                if let disks {
+                    self.externalDisks = disks
+                    let validIDs = Set(disks.map(\.id))
+                    let kept = self.selectedDiskIDs.intersection(validIDs)
+                    self.selectedDiskIDs = kept.isEmpty ? validIDs : kept
+                    if !self.ejecting {
+                        if disks.isEmpty {
+                            self.diskStatus = "Nenhum HD/SSD externo conectado."
+                        } else {
+                            self.diskStatus = "\(disks.count) disco(s) externo(s) conectado(s)."
+                        }
+                    }
+                } else {
+                    self.externalDisks = []
+                    self.selectedDiskIDs = []
+                    self.diskError = "Não foi possível listar os discos externos."
+                    self.diskStatus = self.diskError ?? ""
+                }
+            }
+        }
+    }
+
+    func toggleDiskSelection(_ id: String) {
+        if selectedDiskIDs.contains(id) {
+            selectedDiskIDs.remove(id)
+        } else {
+            selectedDiskIDs.insert(id)
+        }
+    }
+
     func ejectManual() {
         guard !isBusy else { return }
         guard confirmDialog(
-            title: "Ejetar discos externos?",
+            title: "Ejetar todos os discos externos?",
             body: "Todos os HDs e SSDs físicos externos serão ejetados sem forçar. Feche arquivos nesses discos antes de continuar.",
-            okTitle: "Ejetar"
+            okTitle: "Ejetar todos"
         ) else { return }
-        ejectDisks(automaticAction: nil)
+        ejectDisks(automaticAction: nil, targetIDs: nil)
+    }
+
+    func ejectSelectedManual() {
+        guard !isBusy else { return }
+        let chosen = externalDisks.filter { selectedDiskIDs.contains($0.id) }
+        guard !chosen.isEmpty else {
+            diskError = "Selecione ao menos um disco para ejetar."
+            return
+        }
+        let names = chosen.map(\.name).joined(separator: ", ")
+        guard confirmDialog(
+            title: "Ejetar discos selecionados?",
+            body: "Serão ejetados sem forçar: \(names). Feche arquivos nesses discos antes de continuar.",
+            okTitle: "Ejetar (\(chosen.count))"
+        ) else { return }
+        ejectDisks(automaticAction: nil, targetIDs: chosen.map(\.id))
     }
 
     func executeManualPower(_ action: OFFPowerAction) {
@@ -516,7 +583,7 @@ final class OFFTimeStore: ObservableObject {
         verifyAndRequestPower(action)
     }
 
-    private func ejectDisks(automaticAction: OFFPowerAction?) {
+    private func ejectDisks(automaticAction: OFFPowerAction?, targetIDs: [String]? = nil) {
         guard !ejecting else { return }
         autoPowerAction = automaticAction
         abortPowerAction = false
@@ -532,15 +599,23 @@ final class OFFTimeStore: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let appVolumeMount = Self.volumePathForApp()
-            let ids = Self.detectSafeExternalDisks(appVolumeMount: appVolumeMount)
+            let detectedIDs = Self.detectSafeExternalDisks(appVolumeMount: appVolumeMount)
 
             var failure: String? = nil
             var ejectedCount = 0
 
-            if ids == nil {
+            if detectedIDs == nil {
                 failure = "Não foi possível listar os discos com segurança."
-            } else if let ids {
-                for ident in ids {
+            } else if let detectedIDs {
+                let idsToEject: [String]
+                if let targetIDs {
+                    let targetSet = Set(targetIDs)
+                    idsToEject = detectedIDs.filter { targetSet.contains($0) }
+                } else {
+                    idsToEject = detectedIDs
+                }
+
+                for ident in idsToEject {
                     if failure != nil { break }
                     // Revalida imediatamente antes de ejetar
                     let current = Self.detectSafeExternalDisks(appVolumeMount: appVolumeMount)
@@ -557,17 +632,30 @@ final class OFFTimeStore: ObservableObject {
                 }
             }
 
-            if failure == nil {
-                let remaining = Self.detectSafeExternalDisks(appVolumeMount: appVolumeMount)
-                if remaining == nil || !(remaining?.isEmpty ?? true) {
+            let remainingDetails = Self.detectSafeExternalDiskDetails(appVolumeMount: appVolumeMount)
+            let remainingIDs = remainingDetails?.map(\.id)
+            let isPartialSelection = (targetIDs != nil && automaticAction == nil)
+
+            if failure == nil && !isPartialSelection {
+                if remainingIDs == nil || !(remainingIDs?.isEmpty ?? true) {
                     failure = "Ainda existem discos externos montados ou a verificação falhou."
                 }
+            } else if failure == nil && remainingDetails == nil {
+                failure = "Falha ao confirmar os discos restantes."
             }
+
+            let allClear = (failure == nil) && (remainingIDs?.isEmpty ?? false)
 
             Task { @MainActor in
                 self.ejecting = false
-                self.ejectReady = (failure == nil)
+                self.ejectReady = allClear
                 self.diskError = failure
+                if let remainingDetails {
+                    self.externalDisks = remainingDetails
+                    let valid = Set(remainingDetails.map(\.id))
+                    self.selectedDiskIDs = self.selectedDiskIDs.intersection(valid)
+                    if self.selectedDiskIDs.isEmpty { self.selectedDiskIDs = valid }
+                }
 
                 if let failure {
                     self.diskStatus = failure
@@ -579,9 +667,14 @@ final class OFFTimeStore: ObservableObject {
                     NSApp.activate(ignoringOtherApps: true)
                     self.releaseAssertionsIfIdle()
                 } else {
-                    self.diskStatus = ejectedCount == 0
-                        ? "Nenhum disco externo conectado. Pronto para prosseguir."
-                        : "\(ejectedCount) disco(s) ejetado(s) com segurança."
+                    if allClear {
+                        self.diskStatus = ejectedCount == 0
+                            ? "Nenhum disco externo conectado. Pronto para prosseguir."
+                            : "\(ejectedCount) disco(s) ejetado(s) com segurança."
+                    } else {
+                        let remCount = remainingIDs?.count ?? 0
+                        self.diskStatus = "\(ejectedCount) disco(s) ejetado(s). Ainda há \(remCount) externo(s) conectado(s)."
+                    }
                     SoundFX.shared.play(.success)
 
                     if let action = automaticAction, !self.abortPowerAction {
@@ -590,7 +683,7 @@ final class OFFTimeStore: ObservableObject {
                     } else if automaticAction != nil {
                         self.statusLine = "Ação cancelada (discos ejetados)"
                     } else {
-                        self.statusLine = "Discos ejetados"
+                        self.statusLine = allClear ? "Discos ejetados" : "Ejeção parcial concluída"
                     }
                     self.autoPowerAction = nil
                     self.releaseAssertionsIfIdle()
@@ -824,12 +917,16 @@ final class OFFTimeStore: ObservableObject {
 
     /// Detecta apenas discos físicos inteiros externos, bloqueando explicitamente mídia de boot e mídia onde o app está rodando.
     nonisolated private static func detectSafeExternalDisks(appVolumeMount: String) -> [String]? {
+        detectSafeExternalDiskDetails(appVolumeMount: appVolumeMount)?.map(\.id)
+    }
+
+    nonisolated private static func detectSafeExternalDiskDetails(appVolumeMount: String) -> [OFFExternalDisk]? {
         guard let list = diskPlist(["list", "-plist", "external", "physical"]),
               let rows = list["AllDisksAndPartitions"] as? [[String: Any]] else {
             return nil
         }
 
-        var safeIDs: [String] = []
+        var safeDisks: [OFFExternalDisk] = []
         for row in rows {
             guard let ident = row["DeviceIdentifier"] as? String,
                   ident.range(of: "^disk[0-9]+$", options: .regularExpression) != nil,
@@ -846,9 +943,43 @@ final class OFFTimeStore: ObservableObject {
                 continue
             }
 
-            safeIDs.append(ident)
+            let volNames = extractVolumeNames(row: row)
+            let mediaName = (info["MediaName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName: String
+            if !volNames.isEmpty {
+                displayName = volNames.joined(separator: " / ")
+            } else if let mediaName, !mediaName.isEmpty {
+                displayName = mediaName
+            } else {
+                displayName = ident
+            }
+
+            let sizeBytes = (info["TotalSize"] as? Int64) ?? (row["Size"] as? Int64) ?? 0
+            safeDisks.append(OFFExternalDisk(id: ident, name: displayName, sizeBytes: sizeBytes))
         }
-        return safeIDs
+        return safeDisks
+    }
+
+    nonisolated private static func extractVolumeNames(row: [String: Any]) -> [String] {
+        var names: [String] = []
+        if let apfs = row["APFSVolumes"] as? [[String: Any]] {
+            for v in apfs {
+                if let n = v["VolumeName"] as? String, !n.isEmpty, !names.contains(n) {
+                    names.append(n)
+                }
+            }
+        }
+        if let parts = row["Partitions"] as? [[String: Any]] {
+            for p in parts {
+                if let n = p["VolumeName"] as? String, !n.isEmpty, !names.contains(n) {
+                    names.append(n)
+                }
+            }
+        }
+        if let n = row["VolumeName"] as? String, !n.isEmpty, !names.contains(n) {
+            names.append(n)
+        }
+        return names
     }
 
     nonisolated private static func containsProtectedMount(row: [String: Any], appVolumeMount: String) -> Bool {

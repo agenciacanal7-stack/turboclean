@@ -3,6 +3,7 @@ import SwiftUI
 struct OFFTimeView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var offtime: OFFTimeStore
+    @State private var selectDiskMode = false
 
     var body: some View {
         let theme = app.theme
@@ -381,27 +382,141 @@ struct OFFTimeView: View {
     // MARK: - 2. Safe Shutdown
 
     private func safeShutdownPage(_ theme: Theme) -> some View {
-        VStack(spacing: 24) {
-            Spacer()
-
-            CRTIcon(theme: theme, symbol: "externaldrive.badge.checkmark", color: theme.secondary, size: 112, lit: offtime.ejectReady)
-
-            Text(offtime.diskStatus)
-                .font(.mono(14, .bold))
-                .foregroundColor(offtime.diskError != nil ? theme.danger : theme.text)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 520)
-
+        VStack(spacing: 18) {
             HStack(spacing: 16) {
-                Button {
-                    offtime.ejectManual()
-                } label: {
-                    Label("1 · Ejetar HDs/SSDs", systemImage: "eject.fill")
+                CRTIcon(theme: theme, symbol: "externaldrive.badge.checkmark", color: theme.secondary, size: 76, lit: offtime.ejectReady)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(offtime.diskStatus)
                         .font(.mono(15, .black))
-                        .frame(minWidth: 230)
+                        .foregroundColor(offtime.diskError != nil ? theme.danger : theme.text)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            offtime.refreshExternalDisks()
+                        } label: {
+                            Label(offtime.scanningDisks ? "Buscando…" : "Atualizar HDs", systemImage: "arrow.clockwise")
+                                .font(.mono(12, .bold))
+                        }
+                        .buttonStyle(NeonButtonStyle(color: theme.dim))
+                        .disabled(offtime.scanningDisks || offtime.ejecting)
+
+                        HelpButton(theme: theme, text: "Escolha 'Ejetar todos' para preparar o desligamento completo, ou 'Selecionar HD' para ejetar apenas os discos que você marcar.", compact: true)
+                    }
                 }
-                .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: !offtime.ejectReady, big: true))
+                Spacer()
+            }
+
+            // Duas opções principais: Ejetar todos os HDs ou Selecionar HD
+            HStack(spacing: 12) {
+                Button {
+                    SoundFX.shared.play(.click)
+                    selectDiskMode = false
+                } label: {
+                    Label("Ejetar todos", systemImage: "eject.circle.fill")
+                        .font(.mono(13, .black))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: !selectDiskMode))
                 .disabled(offtime.isBusy)
+
+                Button {
+                    SoundFX.shared.play(.click)
+                    selectDiskMode = true
+                } label: {
+                    Label("Selecionar HD", systemImage: "checklist")
+                        .font(.mono(13, .black))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(NeonButtonStyle(color: theme.accent, prominent: selectDiskMode))
+                .disabled(offtime.isBusy)
+            }
+
+            // Grade de HDs/SSDs externos conectados
+            if offtime.externalDisks.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "externaldrive.fill.badge.checkmark")
+                        .font(.system(size: 46, weight: .bold))
+                        .foregroundColor(theme.dim)
+                    Text("Nenhum HD/SSD externo conectado")
+                        .font(.mono(13, .bold))
+                        .foregroundColor(theme.dim)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 14)], spacing: 14) {
+                        ForEach(offtime.externalDisks) { disk in
+                            let isSelected = !selectDiskMode || offtime.selectedDiskIDs.contains(disk.id)
+                            let accentColor = selectDiskMode ? theme.accent : theme.secondary
+                            Button {
+                                guard selectDiskMode else { return }
+                                SoundFX.shared.play(.click)
+                                offtime.toggleDiskSelection(disk.id)
+                            } label: {
+                                VStack(spacing: 10) {
+                                    HStack {
+                                        Text(disk.id.uppercased())
+                                            .font(.arcade(9, .heavy))
+                                            .foregroundColor(theme.dim)
+                                        Spacer()
+                                        if selectDiskMode {
+                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                                .font(.system(size: 18, weight: .bold))
+                                                .foregroundColor(isSelected ? accentColor : theme.dim)
+                                        }
+                                    }
+
+                                    Image(systemName: "externaldrive.fill")
+                                        .font(.system(size: 40, weight: .bold))
+                                        .foregroundColor(isSelected ? accentColor : theme.dim)
+                                        .neonGlow(isSelected ? accentColor : .clear, radius: 6)
+
+                                    Text(disk.name)
+                                        .font(.mono(13, .black))
+                                        .foregroundColor(isSelected ? theme.text : theme.dim)
+                                        .lineLimit(1)
+
+                                    if disk.sizeBytes > 0 {
+                                        Text(formatBytes(disk.sizeBytes))
+                                            .font(.mono(11, .bold))
+                                            .foregroundColor(theme.dim)
+                                    }
+                                }
+                                .padding(14)
+                                .frame(maxWidth: .infinity)
+                                .vintagePanel(theme, color: isSelected ? accentColor : theme.dim, lit: isSelected)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(offtime.isBusy)
+                        }
+                    }
+                    .padding(4)
+                }
+            }
+
+            HStack(spacing: 14) {
+                if selectDiskMode {
+                    Button {
+                        offtime.ejectSelectedManual()
+                    } label: {
+                        Label("1 · Ejetar selecionados (\(offtime.selectedDiskIDs.count))", systemImage: "eject.fill")
+                            .font(.mono(15, .black))
+                            .frame(minWidth: 250)
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.accent, prominent: !offtime.ejectReady, big: true))
+                    .disabled(offtime.isBusy || offtime.selectedDiskIDs.isEmpty || offtime.externalDisks.isEmpty)
+                } else {
+                    Button {
+                        offtime.ejectManual()
+                    } label: {
+                        Label("1 · Ejetar todos os HDs", systemImage: "eject.fill")
+                            .font(.mono(15, .black))
+                            .frame(minWidth: 230)
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: !offtime.ejectReady, big: true))
+                    .disabled(offtime.isBusy)
+                }
 
                 if offtime.ejectReady {
                     Button {
@@ -409,7 +524,7 @@ struct OFFTimeView: View {
                     } label: {
                         Label("2 · Desligar", systemImage: "power")
                             .font(.mono(15, .black))
-                            .frame(minWidth: 180)
+                            .frame(minWidth: 165)
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.danger, prominent: true, big: true))
                     .disabled(offtime.isBusy)
@@ -419,18 +534,17 @@ struct OFFTimeView: View {
                     } label: {
                         Label("2 · Reiniciar", systemImage: "arrow.clockwise")
                             .font(.mono(15, .black))
-                            .frame(minWidth: 180)
+                            .frame(minWidth: 165)
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.accent, prominent: true, big: true))
                     .disabled(offtime.isBusy)
                 }
             }
-
-            Spacer()
         }
-        .padding(28)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .vintagePanel(theme, color: theme.secondary, lit: offtime.ejectReady)
+        .onAppear { offtime.refreshExternalDisks() }
     }
 
     // MARK: - 3. Smart Finish
