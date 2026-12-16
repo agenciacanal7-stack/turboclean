@@ -132,7 +132,7 @@ final class OFFTimeStore: ObservableObject {
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
     private var blackoutStartedAt: TimeInterval = 0
-    private var savedDDCStates: [DDCController.DisplayState] = []
+    private var savedDimSnapshot: DDCController.DimSnapshot?
     private var cursorHidden: Bool = false
 
     init() {
@@ -411,7 +411,7 @@ final class OFFTimeStore: ObservableObject {
             win.backgroundColor = .black
             win.hasShadow = false
             win.level = maxLevel
-            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             win.ignoresMouseEvents = false
             win.acceptsMouseMovedEvents = true
 
@@ -433,11 +433,11 @@ final class OFFTimeStore: ObservableObject {
             cursorHidden = true
         }
 
-        // Reduz brilho e contraste físicos de TODOS os monitores externos via DDC/CI sem desligar o USB.
+        // Força máxima em TODOS os monitores: Gamma 0 + brilho nativo 0 + DDC/CI brilho/contraste 0.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let states = DDCController.dimAllDisplays()
+            let snap = DDCController.dimAllDisplays()
             Task { @MainActor in
-                self?.savedDDCStates = states
+                self?.savedDimSnapshot = snap
             }
         }
 
@@ -470,10 +470,10 @@ final class OFFTimeStore: ObservableObject {
             }
             releaseAssertionsIfIdle()
 
-            let states = savedDDCStates
-            savedDDCStates = []
+            let snap = savedDimSnapshot
+            savedDimSnapshot = nil
             DispatchQueue.global(qos: .userInitiated).async {
-                DDCController.restoreAllDisplays(states)
+                DDCController.restoreAllDisplays(snap)
             }
         }
     }
