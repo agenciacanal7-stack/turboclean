@@ -132,8 +132,7 @@ final class OFFTimeStore: ObservableObject {
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
     private var blackoutStartedAt: TimeInterval = 0
-    private var savedDDCBrightness: UInt16?
-    private var savedDDCContrast: UInt16?
+    private var savedDDCStates: [DDCController.DisplayState] = []
     private var cursorHidden: Bool = false
 
     init() {
@@ -420,6 +419,7 @@ final class OFFTimeStore: ObservableObject {
             view.wantsLayer = true
             view.layer?.backgroundColor = NSColor.black.cgColor
             win.contentView = view
+            win.setFrame(frame, display: true)
             win.orderFrontRegardless()
             blackWindows.append(win)
         }
@@ -433,16 +433,12 @@ final class OFFTimeStore: ObservableObject {
             cursorHidden = true
         }
 
-        // Reduz brilho e contraste físicos do monitor externo via DDC/CI para escurecer ao máximo sem desligar o USB.
+        // Reduz brilho e contraste físicos de TODOS os monitores externos via DDC/CI sem desligar o USB.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let b = DDCController.readVCP(DDCController.vcpBrightness)
-            let c = DDCController.readVCP(DDCController.vcpContrast)
+            let states = DDCController.dimAllDisplays()
             Task { @MainActor in
-                self?.savedDDCBrightness = b ?? 65
-                self?.savedDDCContrast = c ?? 75
+                self?.savedDDCStates = states
             }
-            DDCController.writeVCP(DDCController.vcpBrightness, value: 0)
-            DDCController.writeVCP(DDCController.vcpContrast, value: 0)
         }
 
         installBlackoutMonitors()
@@ -474,13 +470,10 @@ final class OFFTimeStore: ObservableObject {
             }
             releaseAssertionsIfIdle()
 
-            let b = savedDDCBrightness ?? 65
-            let c = savedDDCContrast ?? 75
-            savedDDCBrightness = nil
-            savedDDCContrast = nil
+            let states = savedDDCStates
+            savedDDCStates = []
             DispatchQueue.global(qos: .userInitiated).async {
-                DDCController.writeVCP(DDCController.vcpBrightness, value: b)
-                DDCController.writeVCP(DDCController.vcpContrast, value: c)
+                DDCController.restoreAllDisplays(states)
             }
         }
     }
