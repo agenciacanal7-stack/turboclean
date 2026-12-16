@@ -132,6 +132,8 @@ final class OFFTimeStore: ObservableObject {
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
     private var blackoutStartedAt: TimeInterval = 0
+    private var savedDDCBrightness: UInt16?
+    private var savedDDCContrast: UInt16?
     private var cursorHidden: Bool = false
 
     init() {
@@ -431,6 +433,18 @@ final class OFFTimeStore: ObservableObject {
             cursorHidden = true
         }
 
+        // Reduz brilho e contraste físicos do monitor externo via DDC/CI para escurecer ao máximo sem desligar o USB.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let b = DDCController.readVCP(DDCController.vcpBrightness)
+            let c = DDCController.readVCP(DDCController.vcpContrast)
+            Task { @MainActor in
+                self?.savedDDCBrightness = b ?? 65
+                self?.savedDDCContrast = c ?? 75
+            }
+            DDCController.writeVCP(DDCController.vcpBrightness, value: 0)
+            DDCController.writeVCP(DDCController.vcpContrast, value: 0)
+        }
+
         installBlackoutMonitors()
     }
 
@@ -459,6 +473,15 @@ final class OFFTimeStore: ObservableObject {
                 statusLine = "Pronto"
             }
             releaseAssertionsIfIdle()
+
+            let b = savedDDCBrightness ?? 65
+            let c = savedDDCContrast ?? 75
+            savedDDCBrightness = nil
+            savedDDCContrast = nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                DDCController.writeVCP(DDCController.vcpBrightness, value: b)
+                DDCController.writeVCP(DDCController.vcpContrast, value: c)
+            }
         }
     }
 
@@ -491,8 +514,8 @@ final class OFFTimeStore: ObservableObject {
     private func handleWakeEvent(_ event: NSEvent) {
         guard blackoutActive else { return }
         if event.type == .mouseMoved || event.type == .scrollWheel {
-            // Pequena janela de 0.45s ao ativar para evitar saída acidental pelo clique inicial
-            if ProcessInfo.processInfo.systemUptime - blackoutStartedAt < 0.45 {
+            // Pequena janela de 0.7s ao ativar para evitar saída acidental pelo clique inicial
+            if ProcessInfo.processInfo.systemUptime - blackoutStartedAt < 0.7 {
                 return
             }
         }
