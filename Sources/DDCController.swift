@@ -80,6 +80,9 @@ enum DDCController {
     // Tudo que mexe nos monitores roda nesta fila serial: o "restaurar" SEMPRE espera o "escurecer" terminar.
     private static let queue = DispatchQueue(label: "turboclean.ddc", qos: .userInitiated)
     nonisolated(unsafe) private static var snapshot: DimSnapshot?
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cancelDim = false
+    private static var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelDim }
     private static let persistKey = "TurboClean.ddc.pendingRestore"
     private static let defaultBrightness: UInt16 = 70
     private static let defaultContrast: UInt16 = 75
@@ -167,8 +170,9 @@ enum DDCController {
     }
 
     /// Escreve e CONFERE lendo de volta; repete até 4 vezes. Monitores que não aceitam leitura recebem as escritas mesmo assim.
-    private static func setVCP(_ code: UInt8, value: UInt16, to av: CFTypeRef) {
-        for _ in 0..<4 {
+    private static func setVCP(_ code: UInt8, value: UInt16, to av: CFTypeRef, cancellable: Bool = false) {
+        for _ in 0..<3 {
+            if cancellable && isCancelled { return }
             writeVCPOnce(code, value: value, to: av)
             usleep(120_000)
             guard let back = readVCP(code, from: av, tries: 1) else { continue }
@@ -209,16 +213,22 @@ enum DDCController {
 
     /// Escurece TODOS os monitores (Gamma 0 + brilho nativo 0 + DDC brilho/contraste 0), em fila serial.
     static func dimAllDisplaysAsync() {
+        lock.lock(); cancelDim = false; lock.unlock()
         queue.async { dimSync() }
     }
 
     /// Restaura todos os monitores depois que qualquer escurecimento pendente terminar.
     static func restoreAllDisplaysAsync() {
+        // Tela volta NA HORA (gamma) e qualquer escurecimento em andamento é cancelado.
+        lock.lock(); cancelDim = true; lock.unlock()
+        CGDisplayRestoreColorSyncSettings()
         queue.async { restoreSync() }
     }
 
     /// Versão bloqueante (usada ao fechar o app).
     static func restoreAllDisplaysBlocking() {
+        lock.lock(); cancelDim = true; lock.unlock()
+        CGDisplayRestoreColorSyncSettings()
         queue.sync { restoreSync() }
     }
 
@@ -232,6 +242,7 @@ enum DDCController {
     // MARK: - Implementação (sempre dentro da fila)
 
     private static func dimSync() {
+        if isCancelled { return }
         // 1. Gamma 0 em todos os displays: tela preta imediata.
         let displayIDs = activeDisplayIDs()
         for id in displayIDs {
@@ -273,6 +284,7 @@ enum DDCController {
             }
         }
 
+        if isCancelled { return }
         // 3. Zera brilho nativo.
         for id in displayIDs {
             if let setDS = dsSetBrightness { _ = setDS(id, 0) }
@@ -282,8 +294,8 @@ enum DDCController {
         // 4. Zera DDC de TODOS os monitores ao mesmo tempo.
         DispatchQueue.concurrentPerform(iterations: services.count) { i in
             let av = services[i].av
-            setVCP(vcpBrightness, value: 0, to: av)
-            setVCP(vcpContrast, value: 0, to: av)
+            setVCP(vcpBrightness, value: 0, to: av, cancellable: true)
+            setVCP(vcpContrast, value: 0, to: av, cancellable: true)
         }
     }
 
@@ -302,7 +314,8 @@ enum DDCController {
                 }
             }
 
-            // DDC em todos os monitores ao mesmo tempo.
+            // Sem snapshot (escurecimento cancelado antes de ler): não mexe no DDC, para não sobrescrever seus valores.
+            guard snap != nil else { return }
             let services = externalServices()
             DispatchQueue.concurrentPerform(iterations: services.count) { i in
                 let svc = services[i]

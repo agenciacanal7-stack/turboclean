@@ -318,6 +318,12 @@ final class OFFTimeStore: ObservableObject {
     }
 
     private func tick() {
+        // Plano B para sair do blackout: não depende de permissões nem de janela ativa.
+        if blackoutActive, ProcessInfo.processInfo.systemUptime - blackoutStartedAt > 0.8 {
+            let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .leftMouseDragged]
+            let idle = types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 99
+            if idle < 0.6 { restoreBlackout() }
+        }
         if smartWaiting {
             pollSmartFinish()
         }
