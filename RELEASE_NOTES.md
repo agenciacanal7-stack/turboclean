@@ -1,7 +1,8 @@
-**TurboClean 5.6: Blackout Força Total em TODOS os monitores**
+**TurboClean 5.7: Blackout confiável nos 2 monitores + limpeza maior**
 
-- 💥 **Força total multi-monitor**: combina **3 camadas** ao mesmo tempo em todas as telas conectadas:
-  1. **Gamma = 0%** na placa de vídeo (sinal 100% preto em todos os monitores ativos);
-  2. **Brilho nativo = 0%** (`DisplayServices` / `CoreDisplay`);
-  3. **DDC/CI = 0%** de brilho e contraste com 4 tentativas em cada barramento de vídeo.
-- 🔄 **Volta imediata**: ao mexer o mouse ou apertar tecla, restaura Gamma, brilho, contraste e cores originais de todas as telas.
+- 🖥️ **Blackout sem falhas**: escurecer e restaurar agora rodam em fila única, então o brilho sempre volta nos DOIS monitores (corrige tela que ficava apagada). Valores originais salvos, conferência com nova tentativa e restauração em duas passadas.
+- 🛟 **Recuperação**: se o app fechar ou travar durante o blackout, o brilho é restaurado ao fechar/abrir de novo.
+- 🧹 **Limpeza ampliada**: nova categoria de IA (Ollama, LM Studio, Hugging Face, PyTorch, Whisper, caches de Cursor/Claude/Windsurf) para você revisar; caches de DaVinci Resolve, CapCut, iMovie, Final Cut e Adobe; mais caches de desenvolvimento (Bun, Playwright, Puppeteer, pnpm, Xcode…).
+
+---
+

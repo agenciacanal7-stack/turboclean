@@ -132,7 +132,7 @@ final class OFFTimeStore: ObservableObject {
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
     private var blackoutStartedAt: TimeInterval = 0
-    private var savedDimSnapshot: DDCController.DimSnapshot?
+    private var terminating: Bool = false
     private var cursorHidden: Bool = false
 
     init() {
@@ -208,6 +208,7 @@ final class OFFTimeStore: ObservableObject {
     }
 
     func shutdownCleanup() {
+        terminating = true
         restoreBlackout()
         running = false
         paused = false
@@ -434,12 +435,7 @@ final class OFFTimeStore: ObservableObject {
         }
 
         // Força máxima em TODOS os monitores: Gamma 0 + brilho nativo 0 + DDC/CI brilho/contraste 0.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let snap = DDCController.dimAllDisplays()
-            Task { @MainActor in
-                self?.savedDimSnapshot = snap
-            }
-        }
+        DDCController.dimAllDisplaysAsync()
 
         installBlackoutMonitors()
     }
@@ -470,10 +466,10 @@ final class OFFTimeStore: ObservableObject {
             }
             releaseAssertionsIfIdle()
 
-            let snap = savedDimSnapshot
-            savedDimSnapshot = nil
-            DispatchQueue.global(qos: .userInitiated).async {
-                DDCController.restoreAllDisplays(snap)
+            if terminating {
+                DDCController.restoreAllDisplaysBlocking()
+            } else {
+                DDCController.restoreAllDisplaysAsync()
             }
         }
     }

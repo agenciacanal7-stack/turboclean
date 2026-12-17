@@ -62,7 +62,7 @@ enum DDCController {
     static let vcpContrast: UInt8 = 0x12
 
     struct DisplayState {
-        let index: Int
+        let key: String
         let brightness: UInt16
         let contrast: UInt16
     }
@@ -77,6 +77,13 @@ enum DDCController {
         let nativeStates: [NativeBrightnessState]
     }
 
+    // Tudo que mexe nos monitores roda nesta fila serial: o "restaurar" SEMPRE espera o "escurecer" terminar.
+    private static let queue = DispatchQueue(label: "turboclean.ddc", qos: .userInitiated)
+    nonisolated(unsafe) private static var snapshot: DimSnapshot?
+    private static let persistKey = "TurboClean.ddc.pendingRestore"
+    private static let defaultBrightness: UInt16 = 70
+    private static let defaultContrast: UInt16 = 75
+
     private static func activeDisplayIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -85,8 +92,8 @@ enum DDCController {
         return Array(ids.prefix(Int(count)))
     }
 
-    private static func externalServices() -> [CFTypeRef] {
-        var services: [CFTypeRef] = []
+    private static func externalServices() -> [(key: String, av: CFTypeRef)] {
+        var services: [(key: String, av: CFTypeRef)] = []
 
         if let create = createWithService {
             var iterator: io_iterator_t = 0
@@ -103,7 +110,10 @@ enum DDCController {
                         continue
                     }
                     if let av = create(kCFAllocatorDefault, entry)?.takeRetainedValue() {
-                        services.append(av)
+                        var buf = [CChar](repeating: 0, count: 512)
+                        IORegistryEntryGetPath(entry, kIOServicePlane, &buf)
+                        let key = String(cString: buf)
+                        services.append((key.isEmpty ? "svc\(services.count)" : key, av))
                     }
                 }
             }
@@ -111,18 +121,17 @@ enum DDCController {
 
         // Fallback: caso nenhum DCPAVServiceProxy tenha sido retornado, tenta o IOAVService padrão.
         if services.isEmpty, let createDef = createDefault, let av = createDef(kCFAllocatorDefault)?.takeRetainedValue() {
-            services.append(av)
+            services.append(("default", av))
         }
-
         return services
     }
 
-    private static func readVCP(_ code: UInt8, from av: CFTypeRef) -> UInt16? {
+    private static func readVCP(_ code: UInt8, from av: CFTypeRef, tries: Int = 3) -> UInt16? {
         guard let write = writeI2C, let read = readI2C else { return nil }
         var req: [UInt8] = [0x82, 0x01, code, 0]
         req[3] = 0x6E ^ 0x51 ^ req[0] ^ req[1] ^ req[2]
 
-        for _ in 0..<3 {
+        for _ in 0..<tries {
             let wr = req.withUnsafeBytes { ptr -> IOReturn in
                 guard let base = ptr.baseAddress else { return kIOReturnError }
                 return write(av, 0x37, 0x51, base, UInt32(req.count))
@@ -142,13 +151,12 @@ enum DDCController {
         return nil
     }
 
-    private static func writeVCP(_ code: UInt8, value: UInt16, to av: CFTypeRef) {
+    private static func writeVCPOnce(_ code: UInt8, value: UInt16, to av: CFTypeRef) {
         guard let write = writeI2C else { return }
         let hi = UInt8((value >> 8) & 0xFF)
         let lo = UInt8(value & 0xFF)
         var pkt: [UInt8] = [0x84, 0x03, code, hi, lo, 0]
         pkt[5] = 0x6E ^ 0x51 ^ pkt[0] ^ pkt[1] ^ pkt[2] ^ pkt[3] ^ pkt[4]
-
         for _ in 0..<4 {
             _ = pkt.withUnsafeBytes { ptr -> IOReturn in
                 guard let base = ptr.baseAddress else { return kIOReturnError }
@@ -158,67 +166,161 @@ enum DDCController {
         }
     }
 
-    /// Escurece TODOS os monitores conectados com força máxima (Gamma 0 + Native Brightness 0 + DDC Brilho/Contraste 0).
-    static func dimAllDisplays() -> DimSnapshot {
-        // 1. Gamma = 0 em TODOS os displays ativos (garante sinal 0% RGB imediatamente em todos os monitores).
+    /// Escreve e CONFERE lendo de volta; repete até 4 vezes. Monitores que não aceitam leitura recebem as escritas mesmo assim.
+    private static func setVCP(_ code: UInt8, value: UInt16, to av: CFTypeRef) {
+        for _ in 0..<4 {
+            writeVCPOnce(code, value: value, to: av)
+            usleep(120_000)
+            guard let back = readVCP(code, from: av, tries: 1) else { continue }
+            if abs(Int(back) - Int(value)) <= 2 { return }
+        }
+    }
+
+    // MARK: - Persistência (recuperação se o app fechar/travar durante o blackout)
+
+    private static func persist(_ snap: DimSnapshot) {
+        let dict: [String: Any] = [
+            "ddc": snap.ddcStates.map { ["k": $0.key, "b": Int($0.brightness), "c": Int($0.contrast)] as [String: Any] },
+            "native": snap.nativeStates.map { ["id": Int($0.displayID), "b": Double($0.brightness)] as [String: Any] },
+        ]
+        UserDefaults.standard.set(dict, forKey: persistKey)
+        UserDefaults.standard.synchronize()
+    }
+
+    private static func loadPersisted() -> DimSnapshot? {
+        guard let dict = UserDefaults.standard.dictionary(forKey: persistKey) else { return nil }
+        let ddc = (dict["ddc"] as? [[String: Any]] ?? []).compactMap { d -> DisplayState? in
+            guard let k = d["k"] as? String, let b = d["b"] as? Int, let c = d["c"] as? Int else { return nil }
+            return DisplayState(key: k, brightness: UInt16(clamping: b), contrast: UInt16(clamping: c))
+        }
+        let native = (dict["native"] as? [[String: Any]] ?? []).compactMap { d -> NativeBrightnessState? in
+            guard let id = d["id"] as? Int, let b = d["b"] as? Double else { return nil }
+            return NativeBrightnessState(displayID: CGDirectDisplayID(id), brightness: Float(b))
+        }
+        return DimSnapshot(ddcStates: ddc, nativeStates: native)
+    }
+
+    private static func clearPersisted() {
+        UserDefaults.standard.removeObject(forKey: persistKey)
+        UserDefaults.standard.synchronize()
+    }
+
+    // MARK: - API pública
+
+    /// Escurece TODOS os monitores (Gamma 0 + brilho nativo 0 + DDC brilho/contraste 0), em fila serial.
+    static func dimAllDisplaysAsync() {
+        queue.async { dimSync() }
+    }
+
+    /// Restaura todos os monitores depois que qualquer escurecimento pendente terminar.
+    static func restoreAllDisplaysAsync() {
+        queue.async { restoreSync() }
+    }
+
+    /// Versão bloqueante (usada ao fechar o app).
+    static func restoreAllDisplaysBlocking() {
+        queue.sync { restoreSync() }
+    }
+
+    /// Chamar ao abrir o app: se o blackout foi interrompido (crash), devolve o brilho dos monitores.
+    static func recoverIfNeeded() {
+        queue.async {
+            if snapshot != nil || loadPersisted() != nil { restoreSync() }
+        }
+    }
+
+    // MARK: - Implementação (sempre dentro da fila)
+
+    private static func dimSync() {
+        // 1. Gamma 0 em todos os displays: tela preta imediata.
         let displayIDs = activeDisplayIDs()
         for id in displayIDs {
             CGSetDisplayTransferByFormula(id, 0, 0, 1, 0, 0, 1, 0, 0, 1)
         }
 
-        // 2. Brilho nativo do macOS (DisplayServices / CoreDisplay) = 0 para monitores compatíveis.
-        var nativeStates: [NativeBrightnessState] = []
-        for id in displayIDs {
-            var current: Float = 0.7
-            var got = false
-            if let getDS = dsGetBrightness, getDS(id, &current) == 0 {
-                got = true
-            } else if let getCD = cdGetBrightness {
-                let val = Float(getCD(id))
-                if val > 0 { current = val; got = true }
-            }
-            if got {
-                nativeStates.append(NativeBrightnessState(displayID: id, brightness: current))
-                if let setDS = dsSetBrightness { _ = setDS(id, 0) }
-                if let setCD = cdSetBrightness { setCD(id, 0) }
-            }
-        }
-
-        // 3. DDC/CI: lê e zera Brilho (0x10) e Contraste (0x12) em TODOS os serviços externos.
         let services = externalServices()
-        var ddcStates: [DisplayState] = []
-        for (idx, av) in services.enumerated() {
-            let b = readVCP(vcpBrightness, from: av) ?? 65
-            let c = readVCP(vcpContrast, from: av) ?? 75
-            ddcStates.append(DisplayState(index: idx, brightness: b, contrast: c))
-            writeVCP(vcpBrightness, value: 0, to: av)
-            writeVCP(vcpContrast, value: 0, to: av)
+
+        // 2. Guarda os valores originais UMA vez (se já existe snapshot pendente, preserva o original).
+        if snapshot == nil {
+            if let persisted = loadPersisted() {
+                snapshot = persisted
+            } else {
+                var native: [NativeBrightnessState] = []
+                for id in displayIDs {
+                    var current: Float = 0.7
+                    var got = false
+                    if let getDS = dsGetBrightness, getDS(id, &current) == 0 {
+                        got = true
+                    } else if let getCD = cdGetBrightness {
+                        let val = Float(getCD(id))
+                        if val > 0 { current = val; got = true }
+                    }
+                    if got && current > 0.01 { native.append(NativeBrightnessState(displayID: id, brightness: current)) }
+                }
+                var ddc: [DisplayState] = []
+                for svc in services {
+                    let b = readVCP(vcpBrightness, from: svc.av)
+                    let c = readVCP(vcpContrast, from: svc.av)
+                    ddc.append(DisplayState(
+                        key: svc.key,
+                        brightness: (b ?? 0) > 0 ? b! : defaultBrightness,
+                        contrast: (c ?? 0) > 0 ? c! : defaultContrast
+                    ))
+                }
+                let snap = DimSnapshot(ddcStates: ddc, nativeStates: native)
+                snapshot = snap
+                persist(snap)
+            }
         }
 
-        return DimSnapshot(ddcStates: ddcStates, nativeStates: nativeStates)
+        // 3. Zera brilho nativo.
+        for id in displayIDs {
+            if let setDS = dsSetBrightness { _ = setDS(id, 0) }
+            if let setCD = cdSetBrightness { setCD(id, 0) }
+        }
+
+        // 4. Zera DDC de TODOS os monitores ao mesmo tempo.
+        DispatchQueue.concurrentPerform(iterations: services.count) { i in
+            let av = services[i].av
+            setVCP(vcpBrightness, value: 0, to: av)
+            setVCP(vcpContrast, value: 0, to: av)
+        }
     }
 
-    /// Restaura Gamma, brilho nativo e DDC/CI (Brilho + Contraste) originais de cada monitor.
-    static func restoreAllDisplays(_ snapshot: DimSnapshot?) {
-        // 1. Restaura Gamma original do sistema em todos os monitores.
-        CGDisplayRestoreColorSyncSettings()
+    private static func restoreSync() {
+        let snap = snapshot ?? loadPersisted()
 
-        // 2. Restaura brilho nativo se salvo.
-        if let nativeStates = snapshot?.nativeStates {
-            for item in nativeStates {
-                if let setDS = dsSetBrightness { _ = setDS(item.displayID, item.brightness) }
-                if let setCD = cdSetBrightness { setCD(item.displayID, Double(item.brightness)) }
+        func pass() {
+            // Gamma original em todos os monitores.
+            CGDisplayRestoreColorSyncSettings()
+
+            // Brilho nativo.
+            if let natives = snap?.nativeStates {
+                for item in natives {
+                    if let setDS = dsSetBrightness { _ = setDS(item.displayID, item.brightness) }
+                    if let setCD = cdSetBrightness { setCD(item.displayID, Double(item.brightness)) }
+                }
+            }
+
+            // DDC em todos os monitores ao mesmo tempo.
+            let services = externalServices()
+            DispatchQueue.concurrentPerform(iterations: services.count) { i in
+                let svc = services[i]
+                let state = snap?.ddcStates.first(where: { $0.key == svc.key })
+                    ?? (snap?.ddcStates.count == services.count ? snap?.ddcStates[i] : nil)
+                let b = state?.brightness ?? defaultBrightness
+                let c = state?.contrast ?? defaultContrast
+                setVCP(vcpBrightness, value: b, to: svc.av)
+                setVCP(vcpContrast, value: c, to: svc.av)
             }
         }
 
-        // 3. Restaura brilho e contraste via DDC/CI em todos os serviços externos.
-        let services = externalServices()
-        for (idx, av) in services.enumerated() {
-            let state = snapshot?.ddcStates.first(where: { $0.index == idx })
-            let b = state?.brightness ?? 65
-            let c = state?.contrast ?? 75
-            writeVCP(vcpBrightness, value: b, to: av)
-            writeVCP(vcpContrast, value: c, to: av)
-        }
+        // Duas passadas (a segunda corrige monitor que "dormiu" ou ignorou o primeiro comando).
+        pass()
+        usleep(1_200_000)
+        pass()
+
+        snapshot = nil
+        clearPersisted()
     }
 }
