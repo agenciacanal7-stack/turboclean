@@ -202,7 +202,8 @@ final class GeminiAI: ObservableObject {
                     ],
                 ]
             } else {
-                let spoken = style.isEmpty ? text : "Leia com este estilo (\(style)): \(text)"
+                // Só o texto final: instruções de estilo no prompt eram LIDAS em voz alta pelo modelo.
+                let spoken = text
                 body = [
                     "contents": [["role": "user", "parts": [["text": spoken]]]],
                     "generationConfig": [

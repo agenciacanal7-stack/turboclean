@@ -220,7 +220,7 @@ final class MascotVoice: ObservableObject {
     private func speakGemini(_ text: String, effect fx: VoiceEffect, gen: Int, fallback: VoiceChoice, voiceName: String? = nil) {
         let name = voiceName ?? geminiVoice
         let style = geminiStylePrompt
-        let key = SHA256.hash(data: Data("gemini|\(name)|\(style)|v1|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data("gemini|\(name)|\(style)|v2|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
         let out = cacheDir.appendingPathComponent("\(key).wav")
         if FileManager.default.fileExists(atPath: out.path) {
             playFile(out, effect: fx, gen: gen)
