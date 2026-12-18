@@ -116,8 +116,10 @@ final class AchievementStore: ObservableObject {
     }
 
     func isUnlocked(_ kind: ThemeKind) -> Bool {
-        guard let a = kind.unlockedBy else { return true }
-        return unlocked.contains(a)
+        if let a = kind.unlockedBy {
+            return unlocked.contains(a)
+        }
+        return Unlocks.theme(kind)
     }
 
     var info: LevelInfo { Self.levelInfo(xp) }
@@ -171,10 +173,12 @@ final class AchievementStore: ObservableObject {
         if !silent {
             if let a = fresh.first {
                 toast = a
+                GameStore.shared.addCoins(60)
                 SoundFX.shared.play(.success)
                 MascotVoice.shared.say("Conquista liberada: \(a.title)!")
             } else if lastLevel > 0, level > lastLevel {
                 levelUp = level
+                GameStore.shared.addCoins(100)
                 GameStore.shared.grantChest(reason: "Subiu para o nível \(level)")
                 SoundFX.shared.play(.turbo)
                 MascotVoice.shared.say("Subiu para o nível \(level)!")
@@ -304,6 +308,7 @@ struct RobotSprite: View {
 
     var body: some View {
         let outfit = outfitOverride ?? RobotOutfit(rawValue: outfitRaw) ?? .none
+        let evoLevel = Unlocks.level()
         TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas { ctx, sz in
@@ -321,10 +326,30 @@ struct RobotSprite: View {
                 let body = RobotColor.current.color ?? theme.primary
                 let dark = theme.background
                 let accent = theme.secondary
-                // Antena
+                // Evolução visual por patente: aura a partir do Nv. 3 e faíscas orbitando a partir do Nv. 5
+                if evoLevel >= 3 {
+                    let pulse = 0.16 + 0.1 * sin(t * 3.2)
+                    let auraRect = CGRect(x: px * 1.2, y: px * 1.2 + bounce, width: sz.width - px * 2.4, height: sz.height - px * 2.4)
+                    ctx.stroke(Path(ellipseIn: auraRect), with: .color(accent.opacity(pulse)), lineWidth: evoLevel >= 5 ? 2.5 : 1.5)
+                }
+                if evoLevel >= 5 {
+                    for i in 0..<3 {
+                        let angle = t * 2.2 + Double(i) * (Double.pi * 2 / 3)
+                        let sx = sz.width / 2 + CGFloat(cos(angle)) * (sz.width * 0.44)
+                        let sy = sz.height / 2 + CGFloat(sin(angle)) * (sz.height * 0.4) + bounce
+                        ctx.fill(Path(CGRect(x: sx - px * 0.35, y: sy - px * 0.35, width: px * 0.7, height: px * 0.7)), with: .color(Color.yellow.opacity(0.85)))
+                    }
+                }
+                // Antena (evolui para dupla dourada no nível 5+)
                 let blink = Int(t * 3) % 2 == 0
-                cell(7, 0, blink ? accent : accent.opacity(0.4), w: 2)
-                cell(7, 1, body.opacity(0.7), w: 2)
+                if evoLevel >= 5 {
+                    cell(6, 0, blink ? Color.yellow : accent, w: 1)
+                    cell(9, 0, blink ? Color.yellow : accent, w: 1)
+                    cell(7, 1, Color.yellow.opacity(0.85), w: 2)
+                } else {
+                    cell(7, 0, blink ? accent : accent.opacity(0.4), w: 2)
+                    cell(7, 1, body.opacity(0.7), w: 2)
+                }
                 // Cabeça
                 cell(3, 2, body, w: 10, h: 6)
                 cell(2, 3, body, w: 1, h: 4)
@@ -437,21 +462,25 @@ struct MascotView: View {
 
 struct ArcadeView: View {
     enum ArcadeTab: String, CaseIterable, Identifiable {
-        case play, trophies, garage, card
+        case play, minigame, shop, garage, trophies, card
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .play: return "Missões & Placar"
-            case .trophies: return "Conquistas"
+            case .play: return "Missões & Chefe"
+            case .minigame: return "Caça ao Lixo"
+            case .shop: return "Loja"
             case .garage: return "Robô & Skins"
+            case .trophies: return "Conquistas"
             case .card: return "Ficha do Mês"
             }
         }
         var symbol: String {
             switch self {
-            case .play: return "gamecontroller.fill"
-            case .trophies: return "trophy.fill"
+            case .play: return "flame.fill"
+            case .minigame: return "gamecontroller.fill"
+            case .shop: return "bag.fill"
             case .garage: return "paintpalette.fill"
+            case .trophies: return "trophy.fill"
             case .card: return "ticket.fill"
             }
         }
@@ -460,11 +489,14 @@ struct ArcadeView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var history: HistoryStore
     @EnvironmentObject var achievements: AchievementStore
+    @ObservedObject private var game = GameStore.shared
+    @ObservedObject private var ai = GeminiAI.shared
     @State private var tab: ArcadeTab = .play
     @State private var monthOffset = 0
     @State private var exportMessage: String?
     @AppStorage("robotOutfit") private var robotOutfit = RobotOutfit.none.rawValue
     @AppStorage("robotColor") private var robotColor = RobotColor.theme.rawValue
+    @AppStorage("soundPack") private var soundPackRaw = SoundPack.classic8bit.rawValue
 
     var body: some View {
         let theme = app.theme
@@ -478,34 +510,47 @@ struct ArcadeView: View {
                     scoreCard(theme, "externaldrive.fill.badge.minus", formatBytes(history.totalFreed), "LIBERADOS", theme.primary)
                     scoreCard(theme, "sparkles", "\(history.entries.filter { $0.kind == .clean }.count)", "LIMPEZAS", theme.secondary)
                     scoreCard(theme, "trophy.fill", formatBytes(history.entries.filter { $0.kind != .organize }.map(\.bytes).max() ?? 0), "RECORDE", theme.accent)
-                    scoreCard(theme, "folder.fill", "\(history.filesOrganized)", "ORGANIZADOS", theme.primary)
+                    scoreCard(theme, "gamecontroller.fill", "\(game.minigameBestScore) pts", "CAÇA AO LIXO", Color.yellow)
                 }
 
                 // BOTÕES DE FICHA / ABAS DO FLIPERAMA
-                HStack(spacing: 10) {
-                    ForEach(ArcadeTab.allCases) { item in
-                        Button {
-                            SoundFX.shared.play(.click)
-                            withAnimation(.easeOut(duration: 0.16)) { tab = item }
-                        } label: {
-                            Label(item.title, systemImage: item.symbol)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ArcadeTab.allCases) { item in
+                            let tint: Color = item == .minigame ? theme.accent : (item == .shop ? Color.yellow : (item == .trophies ? theme.secondary : theme.primary))
+                            Button {
+                                SoundFX.shared.play(.click)
+                                withAnimation(.easeOut(duration: 0.16)) { tab = item }
+                            } label: {
+                                Label(item.title, systemImage: item.symbol)
+                            }
+                            .buttonStyle(NeonButtonStyle(color: tint, prominent: tab == item))
                         }
-                        .buttonStyle(NeonButtonStyle(color: item == .trophies ? theme.secondary : theme.primary, prominent: tab == item))
                     }
-                    Spacer()
                 }
 
                 switch tab {
                 case .play:
                     GamePanels(theme: theme)
 
-                    sectionTitle(theme, "lock.open.fill", "DESBLOQUEIOS DE PATENTE")
+                    sectionTitle(theme, "lock.open.fill", "DESBLOQUEIOS DE PATENTE & LOJA")
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], spacing: 12) {
-                        unlockTile(theme, "airplane", "Modo Cockpit", Unlocks.cockpit, "Nível \(Unlocks.cockpitLevel)")
                         ForEach([VoiceChoice.cadu, .faber, .jeff]) { v in
                             unlockTile(theme, "waveform", "Voz \(v.name)", Unlocks.voice(v), "Nível \(Unlocks.voiceLevel(v))")
                         }
+                        ForEach(SoundPack.allCases.filter { $0.shopPrice != nil }) { p in
+                            unlockTile(theme, p.symbol, "Som \(p.label)", Unlocks.soundPack(p), "\(p.shopPrice ?? 0) fichas")
+                        }
+                        ForEach(AIPersona.allCases.filter { $0.shopPrice != nil }) { p in
+                            unlockTile(theme, p.symbol, "IA \(p.label)", Unlocks.persona(p), "\(p.shopPrice ?? 0) fichas")
+                        }
                     }
+
+                case .minigame:
+                    ArcadeGameView(theme: theme)
+
+                case .shop:
+                    ArcadeShopView(theme: theme)
 
                 case .trophies:
                     sectionTitle(theme, "trophy.fill", "CONQUISTAS (\(achievements.unlocked.count)/\(Achievement.allCases.count))")
@@ -542,6 +587,67 @@ struct ArcadeView: View {
                         }
                     }
 
+                    sectionTitle(theme, "speaker.wave.2.fill", "PACOTE DE SOM DO APP")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 12)], spacing: 12) {
+                        ForEach(SoundPack.allCases) { pack in
+                            let locked = !Unlocks.soundPack(pack)
+                            let selected = soundPackRaw == pack.rawValue
+                            Button {
+                                guard !locked else { return }
+                                soundPackRaw = pack.rawValue
+                                SoundFX.shared.pack = pack
+                                SoundFX.shared.play(.success)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: locked ? "lock.fill" : pack.symbol)
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundColor(selected ? theme.primary : (locked ? theme.dim : theme.secondary))
+                                        .frame(width: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(pack.label).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundColor(selected ? theme.primary : theme.text)
+                                        Text(locked ? "\(pack.shopPrice ?? 0) fichas na Loja" : pack.subtitle)
+                                            .font(.system(size: 10, design: .rounded)).foregroundColor(theme.dim).lineLimit(2)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(12)
+                                .vintagePanel(theme, color: selected ? theme.primary : theme.dim, lit: selected)
+                                .opacity(locked ? 0.6 : 1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    sectionTitle(theme, "brain.head.profile", "PERSONALIDADE DO ROBÔ IA (GEMINI)")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 12)], spacing: 12) {
+                        ForEach(AIPersona.allCases) { p in
+                            let locked = !Unlocks.persona(p)
+                            let selected = ai.persona == p
+                            Button {
+                                guard !locked else { return }
+                                ai.persona = p
+                                SoundFX.shared.play(.toggle)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: locked ? "lock.fill" : p.symbol)
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundColor(selected ? theme.accent : (locked ? theme.dim : theme.secondary))
+                                        .frame(width: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.label).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundColor(selected ? theme.accent : theme.text)
+                                        Text(locked ? "\(p.shopPrice ?? 0) fichas na Loja" : p.subtitle)
+                                            .font(.system(size: 10, design: .rounded)).foregroundColor(theme.dim).lineLimit(2)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(12)
+                                .vintagePanel(theme, color: selected ? theme.accent : theme.dim, lit: selected)
+                                .opacity(locked ? 0.6 : 1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
                     sectionTitle(theme, "tshirt.fill", "GUARDA-ROUPA DO ROBÔ")
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 12) {
                         ForEach(RobotOutfit.allCases) { outfit in
@@ -565,7 +671,7 @@ struct ArcadeView: View {
                                         .font(.system(size: 12, weight: .bold, design: .rounded))
                                         .foregroundColor(selected ? theme.primary : theme.text)
                                     if locked {
-                                        Text("Nível \(outfit.level)").font(.arcade(10, .bold)).foregroundColor(theme.dim)
+                                        Text("Nível \(outfit.level) ou Loja").font(.arcade(9, .bold)).foregroundColor(theme.dim)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
@@ -634,12 +740,27 @@ struct ArcadeView: View {
                     PanelLED(color: i % 3 == 0 ? theme.primary : (i % 3 == 1 ? theme.secondary : theme.accent), on: true)
                 }
                 Spacer()
+                HStack(spacing: 6) {
+                    Image(systemName: "bitcoinsign.circle.fill").foregroundColor(.yellow)
+                    Text("\(game.coins) FICHAS").font(.arcade(11, .heavy)).foregroundColor(.yellow)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 3)
+                .background(Capsule().fill(Color.yellow.opacity(0.16)))
+                .overlay(Capsule().stroke(Color.yellow.opacity(0.6), lineWidth: 1))
+                if game.streakShields > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "shield.lefthalf.filled").foregroundColor(theme.primary)
+                        Text("\(game.streakShields)").font(.arcade(11, .heavy)).foregroundColor(theme.primary)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(theme.primary.opacity(0.15)))
+                }
                 Text("PLAYER 1 · MICAEL")
                     .font(.arcade(11, .heavy))
                     .foregroundColor(theme.background)
                     .padding(.horizontal, 10).padding(.vertical, 3)
                     .background(Capsule().fill(theme.secondary))
-                HelpButton(theme: theme, text: "Cada limpeza ou organização dá XP para subir de patente, abrir baús de prêmios e liberar vozes, skins e roupas para o robô.", compact: true)
+                HelpButton(theme: theme, text: "Limpezas, missões, o Chefão da Semana e o minigame Caça ao Lixo dão XP e Fichas para comprar skins, pacotes de som, personalidades da IA e escudos de ofensiva.", compact: true)
             }
 
             HStack(spacing: 22) {
@@ -779,15 +900,15 @@ struct SkinTile: View {
                 .frame(height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 Text(kind.label).font(.mono(11, .bold)).foregroundColor(current ? theme.primary : theme.text)
-                if locked, let a = kind.unlockedBy {
-                    Text(a.hint).font(.mono(9)).foregroundColor(theme.dim).multilineTextAlignment(.center).lineLimit(2)
+                if locked, !kind.lockHint.isEmpty {
+                    Text(kind.lockHint).font(.mono(9)).foregroundColor(theme.dim).multilineTextAlignment(.center).lineLimit(2)
                 }
             }
             .padding(10)
             .neonPanel(theme, glow: current)
         }
         .buttonStyle(.plain)
-        .help(locked ? "Bloqueada: \(kind.unlockedBy?.hint ?? "")" : "Usar a skin \(kind.label)")
+        .help(locked ? "Bloqueada: \(kind.lockHint)" : "Usar a skin \(kind.label)")
     }
 }
 

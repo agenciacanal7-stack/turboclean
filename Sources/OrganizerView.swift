@@ -3,10 +3,18 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct OrganizerView: View {
+    enum Tab: String, CaseIterable, Identifiable {
+        case organize, search
+        var id: String { rawValue }
+        var title: String { self == .organize ? "Organizar Pastas" : "Busca IA (Conteúdo)" }
+        var symbol: String { self == .organize ? "folder.badge.gearshape" : "text.viewfinder" }
+    }
+
     @EnvironmentObject var app: AppState
     @EnvironmentObject var organizer: OrganizerStore
     @EnvironmentObject var history: HistoryStore
     @EnvironmentObject var background: BackgroundService
+    @State private var tab: Tab = .organize
     @State private var isTargeted = false
     @State private var showRules = false
     @State private var showConfirm = false
@@ -15,9 +23,31 @@ struct OrganizerView: View {
     var body: some View {
         let theme = app.theme
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    ScreenHeader(theme: theme, title: "Organizador", subtitle: "Arruma uma pasta bagunçada em subpastas. Nunca apaga nada.", symbol: "folder.badge.gearshape")
+            HStack(spacing: 10) {
+                ForEach(Tab.allCases) { item in
+                    Button {
+                        SoundFX.shared.play(.click)
+                        tab = item
+                    } label: {
+                        Label(item.title, systemImage: item.symbol)
+                            .font(.mono(12, .bold))
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: tab == item))
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 26)
+            .padding(.top, 20)
+            .padding(.bottom, 10)
+
+            Divider().background(theme.primary.opacity(0.25))
+
+            if tab == .search {
+                ContentSearchView()
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        ScreenHeader(theme: theme, title: "Organizador", subtitle: "Arruma uma pasta bagunçada em subpastas. Nunca apaga nada.", symbol: "folder.badge.gearshape")
 
                     dropZone(theme)
 
@@ -94,8 +124,9 @@ struct OrganizerView: View {
                 }
                 .padding(26)
             }
-            if organizer.folder != nil {
-                footer(theme)
+                if organizer.folder != nil {
+                    footer(theme)
+                }
             }
         }
         .sheet(isPresented: $showRules) {

@@ -150,43 +150,62 @@ final class LargeFilesStore: ObservableObject {
 
     /// Sempre manda para a Lixeira (dá para recuperar).
     func moveSelectedToTrash(history: HistoryStore, protected: [String]) {
+        guard !isWorking else { return }
         let all = largeFiles + groups.flatMap { $0.files }
         var seen = Set<String>()
         let targets = all.filter { selected.contains($0.id) && seen.insert($0.id).inserted }
+        guard !targets.isEmpty else { return }
         // Nunca apaga todas as cópias de um grupo: pelo menos uma fica.
         for g in groups where g.files.allSatisfy({ selected.contains($0.id) }) {
             message = "Em um dos grupos todas as cópias estavam marcadas. Desmarque pelo menos uma para manter o original."
             return
         }
-        var moved: Int64 = 0
-        var count = 0
-        var failures = 0
-        for f in targets {
-            let path = f.url.standardizedFileURL.path
-            if protected.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { failures += 1; continue }
-            do {
-                try FileManager.default.trashItem(at: f.url, resultingItemURL: nil)
-                moved += f.size
-                count += 1
-            } catch {
-                failures += 1
+        isWorking = true
+        progressText = "Movendo \(targets.count) arquivos para a Lixeira…"
+        let currentMode = mode
+        let folderName = folder.lastPathComponent
+
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) { () -> (moved: Int64, count: Int, failures: Int, removed: Set<String>) in
+                var moved: Int64 = 0
+                var count = 0
+                var failures = 0
+                var removed = Set<String>()
+                for f in targets {
+                    let path = f.url.standardizedFileURL.path
+                    if protected.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+                        failures += 1
+                        continue
+                    }
+                    do {
+                        try FileManager.default.trashItem(at: f.url, resultingItemURL: nil)
+                        moved += f.size
+                        count += 1
+                        removed.insert(f.id)
+                    } catch {
+                        failures += 1
+                    }
+                }
+                return (moved, count, failures, removed)
+            }.value
+
+            if outcome.count > 0 {
+                history.add(HistoryEntry(
+                    date: Date(), kind: .duplicates,
+                    title: currentMode == .large ? "Arquivos grandes para a Lixeira" : "Duplicados para a Lixeira",
+                    detail: "\(outcome.count) arquivos em \(folderName)",
+                    bytes: outcome.moved
+                ))
             }
+            message = "\(outcome.count) arquivos (\(formatBytes(outcome.moved))) foram para a Lixeira." + (outcome.failures > 0 ? " \(outcome.failures) não puderam ser movidos." : "")
+            largeFiles.removeAll { outcome.removed.contains($0.id) }
+            groups = groups.compactMap { g in
+                let remaining = g.files.filter { !outcome.removed.contains($0.id) }
+                return remaining.count > 1 ? DuplicateGroup(id: g.id, files: remaining) : nil
+            }
+            selected.subtract(outcome.removed)
+            isWorking = false
+            progressText = ""
         }
-        if count > 0 {
-            history.add(HistoryEntry(
-                date: Date(), kind: .duplicates,
-                title: mode == .large ? "Arquivos grandes para a Lixeira" : "Duplicados para a Lixeira",
-                detail: "\(count) arquivos em \(folder.lastPathComponent)",
-                bytes: moved
-            ))
-        }
-        message = "\(count) arquivos (\(formatBytes(moved))) foram para a Lixeira." + (failures > 0 ? " \(failures) não puderam ser movidos." : "")
-        let removed = Set(targets.map { $0.id })
-        largeFiles.removeAll { removed.contains($0.id) }
-        groups = groups.compactMap { g in
-            let remaining = g.files.filter { !removed.contains($0.id) }
-            return remaining.count > 1 ? DuplicateGroup(id: g.id, files: remaining) : nil
-        }
-        selected.subtract(removed)
     }
 }

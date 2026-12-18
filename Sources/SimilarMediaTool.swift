@@ -123,30 +123,86 @@ final class SimilarMediaStore: ObservableObject {
         return result
     }
 
-    /// Agrupa por "impressão digital" visual (dHash de 64 bits). Diferença pequena = foto quase igual.
+    /// Agrupa por "impressão digital" visual (dHash de 64 bits) usando hash paralelo e Multi-Index Hashing (sub-quadrático).
     nonisolated static func group(_ files: [MediaFile], videos: Bool) -> [MediaGroup] {
+        guard files.count > 1 else { return [] }
+        let workers = max(1, min(ProcessInfo.processInfo.activeProcessorCount, 8))
+        let chunkSize = max(1, (files.count + workers - 1) / workers)
+        let lock = NSLock()
         var hashed: [(file: MediaFile, hash: UInt64)] = []
-        for f in files {
-            let result: (UInt64, Int)? = videos ? videoHash(f.url) : imageHash(f.url)
-            if let r = result {
-                hashed.append((MediaFile(id: f.id, url: f.url, size: f.size, date: f.date, pixels: r.1), r.0))
+        hashed.reserveCapacity(files.count)
+
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            let start = worker * chunkSize
+            let end = min(files.count, start + chunkSize)
+            guard start < end else { return }
+            var local: [(MediaFile, UInt64)] = []
+            local.reserveCapacity(end - start)
+            for idx in start..<end {
+                let f = files[idx]
+                autoreleasepool {
+                    let result: (UInt64, Int)? = videos ? videoHash(f.url) : imageHash(f.url)
+                    if let r = result {
+                        local.append((MediaFile(id: f.id, url: f.url, size: f.size, date: f.date, pixels: r.1), r.0))
+                    }
+                }
+            }
+            lock.lock()
+            hashed.append(contentsOf: local)
+            lock.unlock()
+        }
+
+        let threshold = videos ? 8 : 6
+        let clusters = clusterByHash(items: hashed, threshold: threshold)
+        return clusters.map { members in
+            let ordered = members.sorted { ($0.pixels, $0.size) > ($1.pixels, $1.size) }
+            return MediaGroup(id: ordered[0].id, files: ordered)
+        }
+    }
+
+    /// Multi-Index Hashing (Pigeonhole Principle): 100% exato para threshold <= 8 e dezenas de vezes mais rápido que O(N²).
+    nonisolated static func clusterByHash<T>(items: [(T, UInt64)], threshold: Int) -> [[T]] {
+        guard items.count > 1 else { return [] }
+        // Para threshold <= 6: 7 bandas de 9 bits (63 bits) -> pelo menos 1 banda idêntica garantida.
+        // Para threshold <= 8: 9 bandas de 7 bits (63 bits) -> pelo menos 1 banda idêntica garantida.
+        let bandCount = threshold <= 6 ? 7 : 9
+        let bandBits = threshold <= 6 ? 9 : 7
+        let mask: UInt64 = (1 << bandBits) - 1
+
+        var buckets = Array(repeating: [UInt16: [Int]](), count: bandCount)
+        for i in 0..<items.count {
+            let h = items[i].1
+            for b in 0..<bandCount {
+                let key = UInt16((h >> (b * bandBits)) & mask)
+                buckets[b][key, default: []].append(i)
             }
         }
-        var used = Set<Int>()
-        var groups: [MediaGroup] = []
-        let threshold = videos ? 8 : 6
-        for i in 0..<hashed.count where !used.contains(i) {
-            var members = [hashed[i].file]
-            for j in (i + 1)..<max(i + 1, hashed.count) where !used.contains(j) {
-                if (hashed[i].hash ^ hashed[j].hash).nonzeroBitCount <= threshold {
-                    members.append(hashed[j].file)
-                    used.insert(j)
+
+        var used = [Bool](repeating: false, count: items.count)
+        var groups: [[T]] = []
+        var candidates = Set<Int>()
+
+        for i in 0..<items.count where !used[i] {
+            candidates.removeAll(keepingCapacity: true)
+            let hi = items[i].1
+            for b in 0..<bandCount {
+                let key = UInt16((hi >> (b * bandBits)) & mask)
+                if let list = buckets[b][key] {
+                    for j in list where j > i && !used[j] {
+                        candidates.insert(j)
+                    }
+                }
+            }
+            var members: [T] = [items[i].0]
+            for j in candidates {
+                if (hi ^ items[j].1).nonzeroBitCount <= threshold {
+                    members.append(items[j].0)
+                    used[j] = true
                 }
             }
             if members.count > 1 {
-                used.insert(i)
-                let ordered = members.sorted { ($0.pixels, $0.size) > ($1.pixels, $1.size) }
-                groups.append(MediaGroup(id: ordered[0].id, files: ordered))
+                used[i] = true
+                groups.append(members)
             }
         }
         return groups
@@ -202,7 +258,8 @@ final class SimilarMediaStore: ObservableObject {
         if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
     }
 
-    func trashSelected(history: HistoryStore) {
+    func trashSelected(history: HistoryStore, protected: [String] = []) {
+        guard !isWorking else { return }
         for g in groups where g.files.allSatisfy({ selected.contains($0.id) }) {
             message = "Em um grupo todas as fotos estavam marcadas. Deixe pelo menos uma."
             SoundFX.shared.play(.error)
@@ -211,26 +268,49 @@ final class SimilarMediaStore: ObservableObject {
         let all = groups.flatMap { $0.files } + screenshots
         var seen = Set<String>()
         let targets = all.filter { selected.contains($0.id) && seen.insert($0.id).inserted }
-        var moved: Int64 = 0
-        var count = 0
-        for f in targets {
-            if (try? FileManager.default.trashItem(at: f.url, resultingItemURL: nil)) != nil {
-                moved += f.size
-                count += 1
+        guard !targets.isEmpty else { return }
+        isWorking = true
+        progress = "Movendo \(targets.count) arquivos para a Lixeira…"
+        let currentModeTitle = mode.title
+
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) { () -> (moved: Int64, count: Int, failures: Int, removed: Set<String>) in
+                var moved: Int64 = 0
+                var count = 0
+                var failures = 0
+                var removed = Set<String>()
+                for f in targets {
+                    let path = f.url.standardizedFileURL.path
+                    if protected.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+                        failures += 1
+                        continue
+                    }
+                    do {
+                        try FileManager.default.trashItem(at: f.url, resultingItemURL: nil)
+                        moved += f.size
+                        count += 1
+                        removed.insert(f.id)
+                    } catch {
+                        failures += 1
+                    }
+                }
+                return (moved, count, failures, removed)
+            }.value
+
+            SoundFX.shared.play(.zap)
+            if outcome.count > 0 {
+                history.add(HistoryEntry(date: Date(), kind: .duplicates, title: "\(currentModeTitle) para a Lixeira", detail: "\(outcome.count) arquivos", bytes: outcome.moved))
             }
+            message = "\(outcome.count) arquivos (\(formatBytes(outcome.moved))) foram para a Lixeira." + (outcome.failures > 0 ? " \(outcome.failures) não puderam ser movidos." : "")
+            screenshots.removeAll { outcome.removed.contains($0.id) }
+            groups = groups.compactMap { g in
+                let rest = g.files.filter { !outcome.removed.contains($0.id) }
+                return rest.count > 1 ? MediaGroup(id: g.id, files: rest) : nil
+            }
+            selected.subtract(outcome.removed)
+            isWorking = false
+            progress = ""
         }
-        SoundFX.shared.play(.zap)
-        if count > 0 {
-            history.add(HistoryEntry(date: Date(), kind: .duplicates, title: "\(mode.title) para a Lixeira", detail: "\(count) arquivos", bytes: moved))
-        }
-        message = "\(count) arquivos (\(formatBytes(moved))) foram para a Lixeira."
-        let removed = Set(targets.map { $0.id })
-        screenshots.removeAll { removed.contains($0.id) }
-        groups = groups.compactMap { g in
-            let rest = g.files.filter { !removed.contains($0.id) }
-            return rest.count > 1 ? MediaGroup(id: g.id, files: rest) : nil
-        }
-        selected.subtract(removed)
     }
 }
 
@@ -380,7 +460,7 @@ struct SimilarMediaView: View {
         }
         .alert("Mandar para a Lixeira?", isPresented: $confirm) {
             Button("Cancelar", role: .cancel) {}
-            Button("Mandar") { store.trashSelected(history: history) }
+            Button("Mandar") { store.trashSelected(history: history, protected: app.protectedFolders) }
         } message: {
             Text("\(store.selected.count) arquivos (\(formatBytes(store.selectedSize))) vão para a Lixeira. Dá para recuperar até esvaziar.")
         }

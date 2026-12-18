@@ -33,6 +33,8 @@ final class CleanerStore: ObservableObject {
     @Published private(set) var fullDiskAccess = hasFullDiskAccess()
     @Published private(set) var localSnapshotsCount = 0
     @Published private(set) var isThinningSnapshots = false
+    @Published private(set) var isAIPicking = false
+    @Published var aiPickSummary: String?
 
     /// Confere de novo (ao voltar dos Ajustes do Sistema).
     func refreshAccess() { fullDiskAccess = hasFullDiskAccess() }
@@ -54,12 +56,12 @@ final class CleanerStore: ObservableObject {
         }
     }
 
-    var totalSize: Int64 { results.reduce(0) { $0 + $1.totalSize } }
+    var totalSize: Int64 { visibleResults.reduce(0) { $0 + $1.totalSize } }
 
-    private var allItems: [CleanItem] { results.flatMap { $0.items } }
+    private var allItems: [CleanItem] { visibleResults.flatMap { $0.items } }
 
     var selectedEntries: [(definition: CategoryDefinition, item: CleanItem)] {
-        results.flatMap { result in
+        visibleResults.flatMap { result in
             result.items
                 .filter { selected.contains($0.id) }
                 .map { (definition: result.definition, item: $0) }
@@ -143,6 +145,7 @@ final class CleanerStore: ObservableObject {
         fullDiskAccess = hasFullDiskAccess()
         results = []
         logLines = []
+        aiPickSummary = nil
         progressText = "Preparando a análise…"
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         let definitions = CategoryCatalog.all(for: volume)
@@ -152,21 +155,48 @@ final class CleanerStore: ObservableObject {
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
-            var collected: [CategoryResult] = []
-            // 2.0: todas as categorias são varridas ao mesmo tempo (usa todos os núcleos do M1).
-            let jobs = definitions.map { definition in
-                Task.detached(priority: .userInitiated) {
-                    DiskScanner.scan(definition, runningBundleIDs: running, protected: protected)
+            // Concorrência limitada (máx. 6 categorias simultâneas) para evitar sobrecarga de I/O.
+            let rawResults: [CategoryResult] = await Task.detached(priority: .userInitiated) {
+                let maxConcurrent = 6
+                return await withTaskGroup(of: (Int, CategoryResult).self) { group in
+                    var nextIndex = 0
+                    var ordered = Array<CategoryResult?>(repeating: nil, count: definitions.count)
+                    for _ in 0..<min(maxConcurrent, definitions.count) {
+                        let idx = nextIndex
+                        let def = definitions[idx]
+                        nextIndex += 1
+                        group.addTask {
+                            (idx, DiskScanner.scan(def, runningBundleIDs: running, protected: protected))
+                        }
+                    }
+                    for await (idx, res) in group {
+                        ordered[idx] = res
+                        if nextIndex < definitions.count {
+                            let launchIdx = nextIndex
+                            let def = definitions[launchIdx]
+                            nextIndex += 1
+                            group.addTask {
+                                (launchIdx, DiskScanner.scan(def, runningBundleIDs: running, protected: protected))
+                            }
+                        }
+                    }
+                    return ordered.compactMap { $0 }
                 }
-            }
-            for (index, definition) in definitions.enumerated() {
-                self.progressText = "Analisando: \(definition.title)…"
-                self.log("> VARRENDO \(definition.title.uppercased())…")
-                let result = await jobs[index].value
+            }.value
+
+            // Deduplicação canônica entre categorias para nunca contar ou limpar o mesmo caminho duas vezes.
+            var seenCanonical = Set<String>()
+            var collected: [CategoryResult] = []
+            for var result in rawResults {
+                self.progressText = "Analisando: \(result.definition.title)…"
+                self.log("> VARRENDO \(result.definition.title.uppercased())…")
+                result.items = result.items.filter { item in
+                    let canonical = DiskScanner.resolved(item.url)
+                    return seenCanonical.insert(canonical).inserted
+                }
                 if !result.items.isEmpty { SoundFX.shared.play(.found, minInterval: 0.15) }
                 for item in result.items.prefix(8) {
                     self.log("  [+] \(formatBytes(item.size).padding(toLength: 10, withPad: " ", startingAt: 0)) \(item.subtitle)")
-                    try? await Task.sleep(nanoseconds: 6_000_000)
                 }
                 if result.items.count > 8 {
                     self.log("  … e mais \(result.items.count - 8) itens")
@@ -175,11 +205,11 @@ final class CleanerStore: ObservableObject {
                     self.log("  [!] SEM PERMISSÃO PARA LER ESTA PASTA")
                 }
                 collected.append(result)
-                self.results = collected
             }
+            self.results = collected
 
             var defaultSelection = Set<String>()
-            for result in collected where result.definition.selectedByDefault && !result.needsPermission {
+            for result in self.visibleResults where result.definition.selectedByDefault && !result.needsPermission {
                 for item in result.items where !item.inUse {
                     defaultSelection.insert(item.id)
                 }
@@ -256,6 +286,13 @@ final class CleanerStore: ObservableObject {
                 detail: detail,
                 bytes: freed + trashed
             ))
+            if !NSApp.isActive {
+                SystemNotifier.shared.post(
+                    title: "Limpeza concluída ✨",
+                    body: "\(formatBytes(freed + trashed)) liberados em \(volume?.name ?? "Disco"). Clique para ver o resumo.",
+                    section: .clean
+                )
+            }
             self.scan(volume: volume, protected: protected)
         }
     }
@@ -322,6 +359,81 @@ final class CleanerStore: ObservableObject {
     func selectAll() { selected = Set(allItems.map { $0.id }) }
     func deselectAll() { selected.removeAll() }
 
+    private struct AICleanPlan: Decodable {
+        let selectedCategoryIDs: [String]
+        let summary: String
+    }
+
+    /// Seleção inteligente em 1 clique: pede ao Gemini quais categorias limpar com segurança e já marca tudo.
+    func aiSmartSelect() {
+        guard !isBusy, !isAIPicking, !visibleResults.isEmpty else { return }
+        SoundFX.shared.play(.turbo)
+
+        let candidates = visibleResults.filter { !$0.needsPermission && !$0.items.isEmpty }
+        guard !candidates.isEmpty else { return }
+
+        // Fallback local imediato se a chave do Gemini não estiver configurada.
+        guard GeminiAI.shared.isReady else {
+            var picked = Set<String>()
+            var pickedTitles: [String] = []
+            for r in candidates where r.definition.group == .safe || (!r.definition.personal && r.definition.selectedByDefault) {
+                let usable = r.items.filter { !$0.inUse }
+                if !usable.isEmpty {
+                    pickedTitles.append(r.definition.title)
+                    for item in usable { picked.insert(item.id) }
+                }
+            }
+            selected = picked
+            aiPickSummary = "Seleção segura local aplicada (\(pickedTitles.count) categorias · \(formatBytes(selectedSize))). Configure o Gemini em Ajustes para análise personalizada."
+            SoundFX.shared.play(.success)
+            return
+        }
+
+        isAIPicking = true
+        aiPickSummary = nil
+
+        var lines = ["Categorias encontradas no disco:"]
+        for r in candidates {
+            let kind = r.definition.group == .safe ? "segura" : "revisar"
+            let personal = r.definition.personal ? "pessoal" : "sistema/cache"
+            lines.append("- id: \(r.definition.id) | título: \(r.definition.title) | tamanho: \(formatBytes(r.totalSize)) | grupo: \(kind) | tipo: \(personal) | itens: \(r.items.count)")
+        }
+        let system = """
+        Você é o motor de seleção inteligente do TurboClean para o Mac do Micael.
+        Escolha os IDs das categorias que valem a pena marcar para limpeza segura agora (priorize caches, logs, temporários e instaladores antigos; evite apagar itens pessoais sensíveis sem revisão).
+        Devolva EXATAMENTE um JSON com o formato:
+        {"selectedCategoryIDs": ["id1", "id2"], "summary": "1 frase curta (máx. 110 caracteres) explicando o que foi marcado e o ganho."}
+        Use apenas IDs presentes na lista fornecida.
+        """
+        let prompt = lines.joined(separator: "\n")
+
+        Task {
+            defer { isAIPicking = false }
+            do {
+                let plan = try await GeminiAI.shared.askJSON(AICleanPlan.self, prompt: prompt, system: system, temperature: 0.15)
+                let chosenIDs = Set(plan.selectedCategoryIDs)
+                var picked = Set<String>()
+                for r in candidates where chosenIDs.contains(r.definition.id) {
+                    for item in r.items where !item.inUse {
+                        picked.insert(item.id)
+                    }
+                }
+                if picked.isEmpty {
+                    // Segurança: se o modelo devolveu vazio, marca apenas categorias seguras padrão.
+                    for r in candidates where r.definition.group == .safe {
+                        for item in r.items where !item.inUse { picked.insert(item.id) }
+                    }
+                }
+                self.selected = picked
+                self.aiPickSummary = "IA marcou \(formatBytes(self.selectedSize)): \(plan.summary)"
+                SoundFX.shared.play(.success)
+            } catch {
+                self.aiPickSummary = "Não consegui consultar o Gemini agora (\(error.localizedDescription))."
+                SoundFX.shared.play(.error)
+            }
+        }
+    }
+
     // MARK: - Esvaziar Lixeira
 
     @Published private(set) var trashSize: Int64?
@@ -366,12 +478,19 @@ final class CleanerStore: ObservableObject {
 
     /// Esvazia a Lixeira de verdade: apaga direto (destravando itens imutáveis se preciso) e usa o Finder como fallback real.
     func emptyTrash(history: HistoryStore, onDone: (() -> Void)? = nil) {
+        Task {
+            await emptyTrashAsync(history: history)
+            onDone?()
+        }
+    }
+
+    func emptyTrashAsync(history: HistoryStore) async {
         guard !isEmptyingTrash else { return }
         isEmptyingTrash = true
         trashMessage = nil
         SoundFX.shared.play(.turbo)
 
-        Task {
+        do {
             let direct = await Task.detached(priority: .userInitiated) { () -> (readable: Bool, allRemoved: Bool, freed: Int64, remaining: Int) in
                 let fm = FileManager.default
                 var readable = false
@@ -467,7 +586,6 @@ final class CleanerStore: ObservableObject {
             }
             self.isEmptyingTrash = false
             self.refreshTrashSize()
-            onDone?()
         }
     }
 

@@ -355,6 +355,16 @@ struct LaunchpadView: View {
                     .foregroundColor(theme.dim)
             }
             Spacer()
+            Button {
+                SoundFX.shared.play(.click)
+                app.section = .assistant
+            } label: {
+                Label("Robô IA", systemImage: "brain.head.profile")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+            }
+            .buttonStyle(NeonButtonStyle(color: theme.accent))
+            .help("Abrir o Robô IA para tirar dúvidas e diagnosticar seu Mac.")
+
             Toggle(isOn: $calmMode) {
                 Label("Modo calmo", systemImage: "leaf.fill")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))

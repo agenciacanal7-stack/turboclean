@@ -4,13 +4,14 @@ import AppKit
 // MARK: - Seções do menu lateral
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, clean, large, organizer, move, uninstaller, monitor, maintenance, offtime, arcade, history, settings
+    case home, assistant, clean, large, organizer, move, uninstaller, monitor, maintenance, offtime, arcade, history, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .home: return "Início"
+        case .assistant: return "Robô IA"
         case .clean: return "Limpeza"
         case .large: return "Pesados & Clones"
         case .organizer: return "Organizar"
@@ -28,6 +29,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .home: return "house.fill"
+        case .assistant: return "brain.head.profile"
         case .clean: return "sparkles"
         case .large: return "doc.on.doc.fill"
         case .organizer: return "folder.badge.gearshape"
@@ -43,7 +45,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 
     static let groups: [(title: String, sections: [AppSection])] = [
-        ("", [.home]),
+        ("", [.home, .assistant]),
         ("LIMPAR", [.clean, .large, .uninstaller]),
         ("ORGANIZAR", [.organizer, .move]),
         ("DESEMPENHO", [.monitor, .maintenance, .offtime]),
@@ -113,7 +115,6 @@ final class AppState: ObservableObject {
     @Published var selectedVolumeID: String = "/"
     @Published var showBoot = true
     @Published var showTour = !UserDefaults.standard.bool(forKey: "tourDone")
-    @Published var showCockpit = false
     @Published var showTurbo = false
 
     @Published var themeKind: ThemeKind {

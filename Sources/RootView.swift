@@ -53,6 +53,7 @@ struct RootView: View {
                     Group {
                         switch app.section {
                         case .home: LaunchpadView()
+                        case .assistant: AssistantView()
                         case .clean: CleanView()
                         case .large: LargeFilesView()
                         case .organizer: OrganizerView()
@@ -100,10 +101,6 @@ struct RootView: View {
             RecordBannerOverlay()
             if app.showTurbo {
                 TurboOneButtonView()
-                    .transition(.opacity)
-            }
-            if app.showCockpit {
-                CockpitView()
                     .transition(.opacity)
             }
             if app.showTour && !app.showBoot {

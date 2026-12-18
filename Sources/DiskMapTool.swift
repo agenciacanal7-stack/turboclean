@@ -181,7 +181,7 @@ struct DiskMapView: View {
                         if entry.isFolder { store.open(entry.url) }
                     }
                     .frame(minWidth: 300, idealWidth: 460, maxWidth: 560, minHeight: 300, maxHeight: 460)
-                    .neonPanel(theme, glow: false)
+                    .vintagePanel(theme, color: theme.primary)
                     .overlay(alignment: .bottomLeading) {
                         Text("Clique num prédio para entrar · arraste para girar")
                             .font(.mono(9)).foregroundColor(theme.dim).padding(8)
@@ -250,8 +250,8 @@ struct DiskMapView: View {
                         }
                     }
                 }
-                .padding(12)
-                .neonPanel(theme, glow: false)
+                .padding(14)
+                .vintagePanel(theme, color: theme.primary)
             }
         }
         .padding(26)

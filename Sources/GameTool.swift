@@ -1,14 +1,20 @@
 import SwiftUI
 import AppKit
 
-// MARK: - TurboClean 3.0: missões diárias, ofensiva, baú, recordes, temporadas e desbloqueios
+// MARK: - TurboClean 3.0+: missões, ofensiva com escudo, chefe semanal, moedas, loja, baú e recordes
 
-/// O que libera cada coisa: nível (patente) ou prêmio do baú.
+/// O que libera cada coisa: nível (patente), conquista ou compra/baú.
 enum Unlocks {
     static func level() -> Int { AchievementStore.levelInfo(UserDefaults.standard.integer(forKey: "lastXP")).level }
 
     static func won(_ key: String) -> Bool {
         Set(UserDefaults.standard.stringArray(forKey: "chestPrizes") ?? []).contains(key)
+    }
+
+    static func grant(_ key: String) {
+        var owned = Set(UserDefaults.standard.stringArray(forKey: "chestPrizes") ?? [])
+        owned.insert(key)
+        UserDefaults.standard.set(Array(owned), forKey: "chestPrizes")
     }
 
     static func voiceLevel(_ v: VoiceChoice) -> Int {
@@ -23,12 +29,13 @@ enum Unlocks {
     static func voice(_ v: VoiceChoice) -> Bool { level() >= voiceLevel(v) || won("voice." + v.rawValue) }
     static func outfit(_ o: RobotOutfit) -> Bool { level() >= o.level || won("outfit." + o.rawValue) }
     static func color(_ c: RobotColor) -> Bool { level() >= c.level || won("color." + c.rawValue) }
+    static func theme(_ k: ThemeKind) -> Bool { k.shopPrice == nil || won("theme." + k.rawValue) }
+    static func soundPack(_ p: SoundPack) -> Bool { p.shopPrice == nil || won("sound." + p.rawValue) }
+    static func persona(_ p: AIPersona) -> Bool { p.shopPrice == nil || won("persona." + p.rawValue) }
 
     /// Ferramentas que a patente libera (as de limpeza e segurança nunca ficam presas).
-    static let cockpitLevel = 2
     static let cityLevel = 3
     static let robot3DLevel = 1
-    static var cockpit: Bool { level() >= cockpitLevel || won("tool.cockpit") }
     static var city: Bool { level() >= cityLevel || won("tool.city") }
 }
 
@@ -52,6 +59,15 @@ enum RobotColor: String, CaseIterable, Identifiable {
         case .ruby: return 5
         case .chrome: return 6
         case .gold: return 7
+        }
+    }
+    var shopPrice: Int? {
+        switch self {
+        case .theme: return nil
+        case .emerald: return 110
+        case .ruby: return 150
+        case .chrome: return 180
+        case .gold: return 240
         }
     }
     var color: Color? {
@@ -86,6 +102,42 @@ struct ChestPrize: Identifiable, Equatable {
     let symbol: String
 }
 
+/// Chefão da semana: meta coletiva de espaço liberado + dano do minigame.
+struct WeeklyBoss: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let subtitle: String
+    let symbol: String
+    let goalBytes: Int64
+    let rewardCoins: Int
+}
+
+/// Item da Loja de Fichas (TurboCoins).
+struct ArcadeShopItem: Identifiable, Equatable {
+    enum Category: String, CaseIterable, Identifiable {
+        case all, themes, sounds, personas, robot, utilities
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .all: return "Tudo"
+            case .themes: return "Skins"
+            case .sounds: return "Sons"
+            case .personas: return "Robô IA"
+            case .robot: return "Robô"
+            case .utilities: return "Extras"
+            }
+        }
+    }
+
+    let id: String
+    let title: String
+    let subtitle: String
+    let symbol: String
+    let price: Int
+    let category: Category
+    let consumable: Bool
+}
+
 enum GameEvent {
     case scan, freed(Int64), organize, trash, uninstall, dupes, visit(AppSection), turbo
 }
@@ -97,7 +149,13 @@ final class GameStore: ObservableObject {
     @Published private(set) var missions: [DailyMission] = []
     @Published private(set) var doneToday: Set<String> = []
     @Published private(set) var streak = 0
+    @Published private(set) var streakShields = 0
     @Published private(set) var chests = 0
+    @Published private(set) var coins = 0
+    @Published private(set) var weeklyBossDamage: Int64 = 0
+    @Published private(set) var weeklyBossDefeated = false
+    @Published private(set) var minigameBestScore = 0
+    @Published private(set) var minigameCoinsToday = 0
     @Published var openingChest: ChestPrize?
     @Published var record: HighScore?
     @Published private(set) var highScores: [HighScore] = []
@@ -109,6 +167,7 @@ final class GameStore: ObservableObject {
     weak var achievements: AchievementStore?
 
     private let d = UserDefaults.standard
+    static let dailyMinigameCoinCap = 240
 
     static let pool: [DailyMission] = [
         DailyMission(id: "scan", title: "Faça uma análise TURBO", symbol: "bolt.fill", xp: 60),
@@ -121,21 +180,65 @@ final class GameStore: ObservableObject {
         DailyMission(id: "turbo", title: "Use o Turbo de um botão", symbol: "speedometer", xp: 60),
     ]
 
+    static let bosses: [WeeklyBoss] = [
+        WeeklyBoss(id: "cache_monster", name: "Monstro do Cache", subtitle: "Derrote liberando espaço ou detonando lixo no minigame.", symbol: "flame.circle.fill", goalBytes: 4_000_000_000, rewardCoins: 250),
+        WeeklyBoss(id: "dupe_hydra", name: "Hidra dos Clones", subtitle: "Caches, duplicados e pontos do Caça ao Lixo drenam o HP.", symbol: "square.stack.3d.up.fill", goalBytes: 6_000_000_000, rewardCoins: 280),
+        WeeklyBoss(id: "trash_golem", name: "Golem da Lixeira", subtitle: "Limpezas e partidas do minigame quebram a armadura dele.", symbol: "trash.circle.fill", goalBytes: 3_500_000_000, rewardCoins: 240),
+        WeeklyBoss(id: "log_titan", name: "Titã dos Logs", subtitle: "Esvazie caches pesados e atire nos blocos no Fliperama.", symbol: "bolt.shield.fill", goalBytes: 5_000_000_000, rewardCoins: 260),
+    ]
+
     private init() {
         initials = UserDefaults.standard.string(forKey: "playerInitials") ?? "MIC"
         streak = d.integer(forKey: "streakCount")
+        streakShields = d.integer(forKey: "streakShields")
         chests = d.integer(forKey: "chestsPending")
+        if d.object(forKey: "turboCoins") == nil {
+            coins = 100 // Fichas de boas-vindas do Fliperama
+            d.set(coins, forKey: "turboCoins")
+        } else {
+            coins = d.integer(forKey: "turboCoins")
+        }
+        minigameBestScore = d.integer(forKey: "minigameBestScore")
         rareTrophies = d.stringArray(forKey: "rareTrophies") ?? []
         if let data = d.data(forKey: "highScores"), let list = try? JSONDecoder().decode([HighScore].self, from: data) {
             highScores = list
         }
         refreshDay()
+        refreshWeek()
     }
 
     static var todayKey: String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         return f.string(from: Date())
+    }
+
+    static var weekKey: String {
+        let cal = Calendar(identifier: .iso8601)
+        let y = cal.component(.yearForWeekOfYear, from: Date())
+        let w = cal.component(.weekOfYear, from: Date())
+        return String(format: "%04d-W%02d", y, w)
+    }
+
+    var currentBoss: WeeklyBoss {
+        let cal = Calendar(identifier: .iso8601)
+        let w = cal.component(.weekOfYear, from: Date())
+        return Self.bosses[w % Self.bosses.count]
+    }
+
+    var bossProgress: Double {
+        let goal = Double(max(1, currentBoss.goalBytes))
+        return min(1.0, Double(weeklyBossDamage) / goal)
+    }
+
+    var bossRemainingBytes: Int64 {
+        max(0, currentBoss.goalBytes - weeklyBossDamage)
+    }
+
+    func refreshWeek() {
+        let wk = Self.weekKey
+        weeklyBossDamage = Int64(d.integer(forKey: "bossDamage-" + wk))
+        weeklyBossDefeated = d.bool(forKey: "bossDefeated-" + wk)
     }
 
     /// Escolhe 3 missões do dia (iguais o dia todo).
@@ -150,15 +253,86 @@ final class GameStore: ObservableObject {
         }
         missions = picked
         doneToday = Set(d.stringArray(forKey: "missionsDone-" + key) ?? [])
+        minigameCoinsToday = d.integer(forKey: "minigameCoins-" + key)
     }
 
     var allDoneToday: Bool { missions.allSatisfy { doneToday.contains($0.id) } }
+
+    // MARK: Moedas (TurboCoins)
+
+    func addCoins(_ amount: Int, reason: String? = nil) {
+        guard amount > 0 else { return }
+        coins += amount
+        d.set(coins, forKey: "turboCoins")
+        if let reason {
+            HUDCenter.shared.show("+\(amount) FICHAS", reason, symbol: "bitcoinsign.circle.fill")
+        }
+    }
+
+    @discardableResult
+    func spendCoins(_ amount: Int) -> Bool {
+        guard amount > 0, coins >= amount else { return false }
+        coins -= amount
+        d.set(coins, forKey: "turboCoins")
+        return true
+    }
+
+    // MARK: Chefão da Semana
+
+    func damageWeeklyBoss(_ bytes: Int64) {
+        guard bytes > 0 else { return }
+        let wk = Self.weekKey
+        if d.bool(forKey: "bossDefeated-" + wk) { return }
+        weeklyBossDamage += bytes
+        d.set(Int(min(Int64(Int.max), weeklyBossDamage)), forKey: "bossDamage-" + wk)
+        if weeklyBossDamage >= currentBoss.goalBytes {
+            weeklyBossDefeated = true
+            d.set(true, forKey: "bossDefeated-" + wk)
+            addCoins(currentBoss.rewardCoins)
+            achievements?.addBonus(300)
+            grantChest(reason: "Chefão \(currentBoss.name) derrotado!")
+            SoundFX.shared.play(.turbo)
+            HUDCenter.shared.show("CHEFÃO DERROTADO!", "\(currentBoss.name) caiu · +\(currentBoss.rewardCoins) fichas + Baú!", symbol: "crown.fill")
+            MascotVoice.shared.say("Você derrotou o \(currentBoss.name)! Ganhou \(currentBoss.rewardCoins) fichas e um baú!")
+        }
+    }
+
+    // MARK: Minigame "Caça ao Lixo"
+
+    func recordMinigameResult(score: Int) -> (coinsEarned: Int, bossDamage: Int64, newRecord: Bool) {
+        refreshDay()
+        var newRecord = false
+        if score > minigameBestScore {
+            minigameBestScore = score
+            d.set(score, forKey: "minigameBestScore")
+            newRecord = true
+        }
+        let rawCoins = score > 0 ? max(10, min(80, score / 12)) : 0
+        let remainingCap = max(0, Self.dailyMinigameCoinCap - minigameCoinsToday)
+        let granted = min(rawCoins, remainingCap)
+        if granted > 0 {
+            minigameCoinsToday += granted
+            d.set(minigameCoinsToday, forKey: "minigameCoins-" + Self.todayKey)
+            addCoins(granted)
+        }
+        let dmg = Int64(max(0, score)) * 4_000_000 // 4 MB de dano por ponto
+        if dmg > 0 {
+            damageWeeklyBoss(dmg)
+        }
+        if score >= 150 {
+            achievements?.addBonus(min(80, score / 8))
+        }
+        return (granted, dmg, newRecord)
+    }
+
+    // MARK: Eventos
 
     func event(_ e: GameEvent) {
         if missions.isEmpty || d.string(forKey: "missionsDay") != Self.todayKey {
             d.set(Self.todayKey, forKey: "missionsDay")
             refreshDay()
         }
+        refreshWeek()
         var ids: [String] = []
         var counts = true
         switch e {
@@ -166,9 +340,18 @@ final class GameStore: ObservableObject {
         case .freed(let bytes):
             if bytes >= 500_000_000 { ids = ["free500"] }
             registerScore(bytes)
-        case .organize: ids = ["organize"]
+            damageWeeklyBoss(bytes)
+            if bytes > 0 {
+                let earned = min(100, 15 + Int(bytes / 250_000_000) * 5)
+                addCoins(earned)
+            }
+        case .organize:
+            ids = ["organize"]
+            addCoins(20)
         case .trash: ids = ["trash"]
-        case .uninstall: ids = []
+        case .uninstall:
+            ids = []
+            addCoins(25)
         case .dupes: ids = ["crossdupes"]
         case .turbo: ids = ["turbo"]
         case .visit(let section):
@@ -191,15 +374,17 @@ final class GameStore: ObservableObject {
         doneToday.insert(id)
         d.set(Array(doneToday), forKey: "missionsDone-" + Self.todayKey)
         achievements?.addBonus(m.xp)
-        HUDCenter.shared.show("MISSÃO CUMPRIDA", "\(m.title) · +\(m.xp) XP", symbol: m.symbol)
+        addCoins(30)
+        HUDCenter.shared.show("MISSÃO CUMPRIDA", "\(m.title) · +\(m.xp) XP · +30 fichas", symbol: m.symbol)
         SoundFX.shared.play(.success)
         if allDoneToday {
             achievements?.addBonus(150)
+            addCoins(80)
             grantChest(reason: "Todas as missões do dia")
         }
     }
 
-    // MARK: Ofensiva (dias seguidos)
+    // MARK: Ofensiva (dias seguidos) + Escudo de Ofensiva
 
     private func touchStreak() {
         let today = Self.todayKey
@@ -208,12 +393,24 @@ final class GameStore: ObservableObject {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         let yesterday = f.string(from: Date().addingTimeInterval(-86_400))
-        streak = last == yesterday ? streak + 1 : 1
+        let twoDaysAgo = f.string(from: Date().addingTimeInterval(-172_800))
+
+        if last == yesterday {
+            streak += 1
+        } else if last == twoDaysAgo && streakShields > 0 && streak > 0 {
+            streakShields -= 1
+            d.set(streakShields, forKey: "streakShields")
+            streak += 1
+            HUDCenter.shared.show("ESCUDO ATIVADO", "Sua ofensiva de \(streak) dias foi salva!", symbol: "shield.lefthalf.filled")
+        } else {
+            streak = 1
+        }
         d.set(streak, forKey: "streakCount")
         d.set(today, forKey: "streakLastDay")
         d.set(max(streak, d.integer(forKey: "streakBest")), forKey: "streakBest")
         if [3, 7, 14, 30, 60, 100].contains(streak) {
             achievements?.addBonus(streak * 20)
+            addCoins(streak * 10)
             grantChest(reason: "Ofensiva de \(streak) dias")
             MascotVoice.shared.say("Ofensiva de \(streak) dias! Toma um baú de prêmio!")
         } else if streak > 1 {
@@ -222,6 +419,132 @@ final class GameStore: ObservableObject {
     }
 
     var bestStreak: Int { d.integer(forKey: "streakBest") }
+
+    // MARK: Loja de Fichas
+
+    static func shopCatalog() -> [ArcadeShopItem] {
+        var items: [ArcadeShopItem] = []
+
+        // Skins de Console
+        for k in ThemeKind.allCases {
+            if let price = k.shopPrice {
+                items.append(ArcadeShopItem(
+                    id: "theme." + k.rawValue,
+                    title: "Skin " + k.label,
+                    subtitle: "Paleta exclusiva para todo o console",
+                    symbol: "paintpalette.fill",
+                    price: price,
+                    category: .themes,
+                    consumable: false
+                ))
+            }
+        }
+
+        // Pacotes de Som
+        for p in SoundPack.allCases {
+            if let price = p.shopPrice {
+                items.append(ArcadeShopItem(
+                    id: "sound." + p.rawValue,
+                    title: "Som: " + p.label,
+                    subtitle: p.subtitle,
+                    symbol: p.symbol,
+                    price: price,
+                    category: .sounds,
+                    consumable: false
+                ))
+            }
+        }
+
+        // Personalidades do Robô IA
+        for p in AIPersona.allCases {
+            if let price = p.shopPrice {
+                items.append(ArcadeShopItem(
+                    id: "persona." + p.rawValue,
+                    title: "IA: " + p.label,
+                    subtitle: p.subtitle,
+                    symbol: p.symbol,
+                    price: price,
+                    category: .personas,
+                    consumable: false
+                ))
+            }
+        }
+
+        // Roupas e Latarias do Robô
+        for o in RobotOutfit.allCases where o != .none {
+            items.append(ArcadeShopItem(
+                id: "outfit." + o.rawValue,
+                title: "Acessório: " + o.label,
+                subtitle: "Desbloqueie agora (ou chegue no nível \(o.level))",
+                symbol: o.symbol,
+                price: 70 + o.level * 25,
+                category: .robot,
+                consumable: false
+            ))
+        }
+        for c in RobotColor.allCases {
+            if let price = c.shopPrice {
+                items.append(ArcadeShopItem(
+                    id: "color." + c.rawValue,
+                    title: "Lataria " + c.label,
+                    subtitle: "Pintura especial do robô (ou nível \(c.level))",
+                    symbol: "drop.fill",
+                    price: price,
+                    category: .robot,
+                    consumable: false
+                ))
+            }
+        }
+
+        // Utilidades consumíveis
+        items.append(ArcadeShopItem(
+            id: "util.shield",
+            title: "Escudo de Ofensiva",
+            subtitle: "Salva sua sequência automaticamente se você perder 1 dia",
+            symbol: "shield.lefthalf.filled",
+            price: 90,
+            category: .utilities,
+            consumable: true
+        ))
+        items.append(ArcadeShopItem(
+            id: "util.chest",
+            title: "Baú Surpresa",
+            subtitle: "Ganhe 1 baú extra para abrir na hora e testar a sorte",
+            symbol: "shippingbox.fill",
+            price: 130,
+            category: .utilities,
+            consumable: true
+        ))
+
+        return items
+    }
+
+    func isOwned(_ item: ArcadeShopItem) -> Bool {
+        if item.consumable { return false }
+        if Unlocks.won(item.id) { return true }
+        return alreadyByLevel(item.id)
+    }
+
+    @discardableResult
+    func buy(_ item: ArcadeShopItem) -> Bool {
+        guard !isOwned(item), spendCoins(item.price) else {
+            SoundFX.shared.play(.error)
+            return false
+        }
+        if item.id == "util.shield" {
+            streakShields += 1
+            d.set(streakShields, forKey: "streakShields")
+            HUDCenter.shared.show("ESCUDO COMPRADO", "Você agora tem \(streakShields) escudo(s) de ofensiva", symbol: "shield.lefthalf.filled")
+        } else if item.id == "util.chest" {
+            grantChest(reason: "Comprado na Loja do Fliperama")
+        } else {
+            Unlocks.grant(item.id)
+            HUDCenter.shared.show("ITEM DESBLOQUEADO", item.title + " pronto para equipar!", symbol: item.symbol)
+        }
+        SoundFX.shared.play(.success)
+        objectWillChange.send()
+        return true
+    }
 
     // MARK: Baú de prêmios
 
@@ -242,7 +565,15 @@ final class GameStore: ObservableObject {
         for c in RobotColor.allCases where c != .theme {
             list.append(ChestPrize(id: "color." + c.rawValue, title: "Lataria " + c.label, symbol: "paintpalette.fill"))
         }
-        list.append(ChestPrize(id: "tool.cockpit", title: "Modo Cockpit", symbol: "airplane"))
+        for k in ThemeKind.allCases where k.shopPrice != nil {
+            list.append(ChestPrize(id: "theme." + k.rawValue, title: "Skin " + k.label, symbol: "paintpalette.fill"))
+        }
+        for p in SoundPack.allCases where p.shopPrice != nil {
+            list.append(ChestPrize(id: "sound." + p.rawValue, title: "Som " + p.label, symbol: p.symbol))
+        }
+        for p in AIPersona.allCases where p.shopPrice != nil {
+            list.append(ChestPrize(id: "persona." + p.rawValue, title: "IA " + p.label, symbol: p.symbol))
+        }
         return list
     }
 
@@ -258,7 +589,8 @@ final class GameStore: ObservableObject {
             owned.insert(p.id)
             d.set(Array(owned), forKey: "chestPrizes")
         } else {
-            prize = ChestPrize(id: "xp", title: "+300 XP", symbol: "star.fill")
+            prize = ChestPrize(id: "coins", title: "+180 Fichas & +300 XP", symbol: "star.fill")
+            addCoins(180)
             achievements?.addBonus(300)
         }
         SoundFX.shared.play(.turbo)
@@ -274,7 +606,7 @@ final class GameStore: ObservableObject {
         case "voice": return VoiceChoice(rawValue: parts[1]).map { lvl >= Unlocks.voiceLevel($0) } ?? false
         case "outfit": return RobotOutfit(rawValue: parts[1]).map { lvl >= $0.level } ?? false
         case "color": return RobotColor(rawValue: parts[1]).map { lvl >= $0.level } ?? false
-        case "tool": return parts[1] == "cockpit" ? lvl >= Unlocks.cockpitLevel : lvl >= Unlocks.cityLevel
+        case "tool": return lvl >= Unlocks.cityLevel
         default: return false
         }
     }
@@ -294,6 +626,7 @@ final class GameStore: ObservableObject {
             SoundFX.shared.play(.turbo)
             MascotVoice.shared.say("Novo recorde! \(formatBytes(bytes)) de uma vez só!")
             achievements?.addBonus(200)
+            addCoins(100)
         }
     }
 
@@ -349,6 +682,7 @@ final class GameStore: ObservableObject {
             if let id = fresh.first, let t = Self.rareList.first(where: { $0.id == id }) {
                 HUDCenter.shared.show("TROFÉU RARO", t.title, symbol: t.symbol)
                 achievements?.addBonus(250)
+                addCoins(120)
             }
         }
     }
@@ -367,6 +701,13 @@ struct MissionsPanel: View {
                 Image(systemName: "scope").foregroundColor(theme.secondary)
                 Text("MISSÕES DO DIA").font(.mono(11, .black)).foregroundColor(theme.secondary)
                 Spacer()
+                if game.streakShields > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "shield.lefthalf.filled").foregroundColor(theme.primary)
+                        Text("\(game.streakShields)").font(.mono(11, .black)).foregroundColor(theme.text)
+                    }
+                    .help("\(game.streakShields) escudo(s) de ofensiva pronto(s)")
+                }
                 HStack(spacing: 4) {
                     Image(systemName: "flame.fill").foregroundColor(.orange)
                     Text("\(game.streak)").font(.mono(12, .black)).foregroundColor(theme.text)
@@ -386,7 +727,7 @@ struct MissionsPanel: View {
                         .strikethrough(done, color: theme.primary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("+\(m.xp)").font(.mono(9, .bold)).foregroundColor(theme.dim)
+                    Text("+\(m.xp) XP · +30").font(.mono(9, .bold)).foregroundColor(theme.dim)
                 }
             }
         }
@@ -396,7 +737,162 @@ struct MissionsPanel: View {
     }
 }
 
-/// Fliperama 3.0: baú, ofensiva, recordes com iniciais e temporada.
+// MARK: - Chefão da Semana
+
+struct WeeklyBossCard: View {
+    let theme: Theme
+    @ObservedObject var game = GameStore.shared
+
+    var body: some View {
+        let boss = game.currentBoss
+        let hpRatio = max(0, 1.0 - game.bossProgress)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill((game.weeklyBossDefeated ? theme.primary : theme.danger).opacity(0.18))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: game.weeklyBossDefeated ? "crown.fill" : boss.symbol)
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundColor(game.weeklyBossDefeated ? Color.yellow : theme.danger)
+                        .neonGlow(game.weeklyBossDefeated ? Color.yellow : theme.danger, radius: 6)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text("CHEFÃO DA SEMANA").font(.mono(10, .black)).foregroundColor(theme.danger)
+                        Pill(game.weeklyBossDefeated ? "DERROTADO" : "+\(boss.rewardCoins) FICHAS + BAÚ", color: game.weeklyBossDefeated ? theme.primary : Color.yellow)
+                    }
+                    Text(boss.name).font(.mono(16, .black)).foregroundColor(theme.text)
+                    Text(boss.subtitle).font(.mono(10)).foregroundColor(theme.dim)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("HP").font(.mono(9, .bold)).foregroundColor(theme.dim)
+                    Text(game.weeklyBossDefeated ? "0 MB" : formatBytes(game.bossRemainingBytes))
+                        .font(.arcade(15, .heavy))
+                        .foregroundColor(game.weeklyBossDefeated ? theme.primary : theme.danger)
+                }
+            }
+
+            // Barra de HP do Chefão
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(theme.dim.opacity(0.22))
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: game.weeklyBossDefeated ? [theme.primary, theme.secondary] : [theme.danger, Color.orange],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                        .frame(width: max(game.weeklyBossDefeated ? geo.size.width : 8, geo.size.width * (game.weeklyBossDefeated ? 1.0 : hpRatio)))
+                        .neonGlow(game.weeklyBossDefeated ? theme.primary : theme.danger, radius: 5)
+                }
+            }
+            .frame(height: 10)
+            .animation(.easeOut(duration: 0.3), value: game.weeklyBossDamage)
+
+            HStack {
+                Text(game.weeklyBossDefeated ? "Vitória! Novo chefão chega na próxima segunda-feira." : "Dano acumulado: \(formatBytes(game.weeklyBossDamage)) / \(formatBytes(boss.goalBytes))")
+                    .font(.mono(10, .bold)).foregroundColor(theme.dim)
+                Spacer()
+                Text("Dica: jogue Caça ao Lixo ou limpe o Mac para causar dano!")
+                    .font(.mono(9)).foregroundColor(theme.secondary)
+            }
+        }
+        .padding(16)
+        .neonPanel(theme, color: game.weeklyBossDefeated ? Color.yellow : theme.danger, glow: !game.weeklyBossDefeated)
+        .onAppear { game.refreshWeek() }
+    }
+}
+
+// MARK: - Loja de Fichas
+
+struct ArcadeShopView: View {
+    let theme: Theme
+    @ObservedObject var game = GameStore.shared
+    @State private var category: ArcadeShopItem.Category = .all
+
+    private var filtered: [ArcadeShopItem] {
+        let all = GameStore.shopCatalog()
+        if category == .all { return all }
+        return all.filter { $0.category == category }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                ForEach(ArcadeShopItem.Category.allCases) { cat in
+                    Button(cat.label) {
+                        SoundFX.shared.play(.click)
+                        category = cat
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: category == cat))
+                }
+                Spacer()
+                HStack(spacing: 6) {
+                    Image(systemName: "bitcoinsign.circle.fill").foregroundColor(.yellow)
+                    Text("\(game.coins) FICHAS").font(.arcade(14, .heavy)).foregroundColor(theme.text)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(Color.yellow.opacity(0.14)))
+                .overlay(Capsule().stroke(Color.yellow.opacity(0.6), lineWidth: 1))
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12) {
+                ForEach(filtered) { item in
+                    let owned = game.isOwned(item)
+                    let canAfford = game.coins >= item.price
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill((owned ? theme.primary : theme.secondary).opacity(0.16))
+                                    .frame(width: 40, height: 40)
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundColor(owned ? theme.primary : theme.secondary)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    .foregroundColor(theme.text)
+                                    .lineLimit(1)
+                                Text(item.subtitle)
+                                    .font(.system(size: 11, design: .rounded))
+                                    .foregroundColor(theme.dim)
+                                    .lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        HStack {
+                            if owned {
+                                Label("Desbloqueado", systemImage: "checkmark.seal.fill")
+                                    .font(.mono(11, .bold))
+                                    .foregroundColor(theme.primary)
+                                Spacer()
+                            } else {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "bitcoinsign.circle.fill").foregroundColor(.yellow)
+                                    Text("\(item.price)").font(.arcade(13, .heavy)).foregroundColor(canAfford ? .yellow : theme.dim)
+                                }
+                                Spacer()
+                                Button("Comprar") {
+                                    game.buy(item)
+                                }
+                                .buttonStyle(NeonButtonStyle(color: canAfford ? theme.primary : theme.dim, prominent: canAfford))
+                                .disabled(!canAfford)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .neonPanel(theme, color: owned ? theme.primary : theme.secondary, glow: owned)
+                }
+            }
+        }
+    }
+}
+
+/// Fliperama: chefe semanal, missões, baú, recordes com iniciais e temporada.
 struct GamePanels: View {
     let theme: Theme
     @ObservedObject var game = GameStore.shared
@@ -404,6 +900,8 @@ struct GamePanels: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            WeeklyBossCard(theme: theme)
+
             HStack(alignment: .top, spacing: 14) {
                 MissionsPanel(theme: theme).frame(maxWidth: .infinity)
                 chestCard.frame(maxWidth: .infinity)
@@ -420,7 +918,7 @@ struct GamePanels: View {
             ChestSprite(theme: theme, open: false, size: 70)
             Text(game.chests == 0 ? "NENHUM BAÚ" : "\(game.chests) BAÚ\(game.chests > 1 ? "S" : "") PARA ABRIR")
                 .font(.mono(12, .black)).foregroundColor(theme.text)
-            Text("Ganhe subindo de nível, completando as missões do dia e mantendo a ofensiva.")
+            Text("Ganhe derrotando o Chefão, subindo de nível, completando missões e mantendo a ofensiva.")
                 .font(.mono(9)).foregroundColor(theme.dim).multilineTextAlignment(.center)
             Button { game.openChest() } label: { Label("ABRIR", systemImage: "sparkles") }
                 .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))

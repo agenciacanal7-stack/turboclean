@@ -38,7 +38,7 @@ final class CrossDupesStore: ObservableObject {
         groups.flatMap(\.files).filter { toDelete.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
 
-    func scan(volumes: [VolumeInfo]) {
+    func scan(volumes: [VolumeInfo], protected: [String] = []) {
         guard !isScanning else { return }
         let vols = volumes.filter { chosenVolumes.isEmpty || chosenVolumes.contains($0.id) }
         guard !vols.isEmpty else { return }
@@ -59,6 +59,8 @@ final class CrossDupesStore: ObservableObject {
                                             options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { continue }
                 for case let url as URL in e {
                     let p = url.path
+                    let stdPath = url.standardizedFileURL.path
+                    if protected.contains(where: { stdPath == $0 || stdPath.hasPrefix($0 + "/") }) { e.skipDescendants(); continue }
                     if v.isRoot && (p.hasPrefix(home.path + "/Library") || p.contains(".photoslibrary")) { e.skipDescendants(); continue }
                     if p.contains("/.Trashes") || p.contains("/.Spotlight") || p.contains("/.fseventsd") { e.skipDescendants(); continue }
                     guard let r = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey]),
@@ -86,25 +88,40 @@ final class CrossDupesStore: ObservableObject {
                     g.forEach { inExact.insert($0.id) }
                 }
             }
-            // 3) fotos parecidas (IA de imagem: dHash)
+            // 3) fotos parecidas (IA de imagem: dHash paralelo + Multi-Index Hashing)
             var similarGroups: [DupeGroup] = []
             if similar {
                 await MainActor.run { self.status = "Procurando fotos parecidas…" }
-                let images = all.filter { ContentAI.imageExts.contains($0.url.pathExtension.lowercased()) && !inExact.contains($0.id) }.prefix(15_000)
-                var hashes: [(DupeFile, UInt64)] = []
-                for f in images {
-                    guard let src = CGImageSourceCreateWithURL(f.url as CFURL, nil),
-                          let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary),
-                          let h = SimilarMediaStore.dHash(cg) else { continue }
-                    hashes.append((f, h))
-                }
-                var used = Set<Int>()
-                for i in 0..<hashes.count where !used.contains(i) {
-                    var g = [hashes[i].0]
-                    for j in (i + 1)..<max(i + 1, hashes.count) where !used.contains(j) {
-                        if (hashes[i].1 ^ hashes[j].1).nonzeroBitCount <= 4 { g.append(hashes[j].0); used.insert(j) }
+                let images = Array(all.filter { ContentAI.imageExts.contains($0.url.pathExtension.lowercased()) && !inExact.contains($0.id) }.prefix(15_000))
+                if images.count > 1 {
+                    let workers = max(1, min(ProcessInfo.processInfo.activeProcessorCount, 8))
+                    let chunkSize = max(1, (images.count + workers - 1) / workers)
+                    let lock = NSLock()
+                    var hashes: [(DupeFile, UInt64)] = []
+                    hashes.reserveCapacity(images.count)
+
+                    DispatchQueue.concurrentPerform(iterations: workers) { worker in
+                        let start = worker * chunkSize
+                        let end = min(images.count, start + chunkSize)
+                        guard start < end else { return }
+                        var local: [(DupeFile, UInt64)] = []
+                        local.reserveCapacity(end - start)
+                        for idx in start..<end {
+                            let f = images[idx]
+                            autoreleasepool {
+                                guard let src = CGImageSourceCreateWithURL(f.url as CFURL, nil),
+                                      let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary),
+                                      let h = SimilarMediaStore.dHash(cg) else { return }
+                                local.append((f, h))
+                            }
+                        }
+                        lock.lock()
+                        hashes.append(contentsOf: local)
+                        lock.unlock()
                     }
-                    if g.count > 1 { used.insert(i); similarGroups.append(DupeGroup(files: g, similar: true)) }
+
+                    let clusters = SimilarMediaStore.clusterByHash(items: hashes, threshold: 4)
+                    similarGroups = clusters.map { DupeGroup(files: $0, similar: true) }
                 }
             }
             let result = (exact.sorted { $0.size * Int64($0.files.count) > $1.size * Int64($1.files.count) }) + similarGroups
@@ -115,11 +132,12 @@ final class CrossDupesStore: ObservableObject {
                 self.lastScan = Date()
                 self.status = result.isEmpty ? "Nenhuma cópia encontrada." : "\(result.count) grupos encontrados."
                 SoundFX.shared.play(result.isEmpty ? .success : .found)
-                HUDCenter.shared.show("Caçador de cópias", result.isEmpty ? "Nenhuma cópia nos discos." : "Achei \(result.count) grupos de cópias. Revise o que apagar.", symbol: "doc.on.doc.fill")
-                let content = UNMutableNotificationContent()
-                content.title = "Caçador de cópias terminou"
-                content.body = result.isEmpty ? "Nenhuma cópia encontrada." : "\(result.count) grupos de cópias para você revisar."
-                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+                HUDCenter.shared.show("Caçador de cópias", result.isEmpty ? "Nenhuma cópia nos discos." : "Achei \(result.count) grupos de cópias. Revise o que apagar.", symbol: "doc.on.doc.fill", notifySystem: false)
+                SystemNotifier.shared.post(
+                    title: "Caçador de cópias terminou",
+                    body: result.isEmpty ? "Nenhuma cópia encontrada." : "\(result.count) grupos de cópias para você revisar.",
+                    section: .large
+                )
             }
         }
     }
@@ -164,7 +182,7 @@ final class CrossDupesStore: ObservableObject {
         if toDelete.contains(f.id) { toDelete.remove(f.id) } else { toDelete.insert(f.id) }
     }
 
-    func deleteSelected(history: HistoryStore) {
+    func deleteSelected(history: HistoryStore, protected: [String] = []) {
         for g in groups where g.files.allSatisfy({ toDelete.contains($0.id) }) {
             message = "Num grupo todas as cópias estavam marcadas. Deixe pelo menos uma."
             SoundFX.shared.play(.error)
@@ -177,31 +195,35 @@ final class CrossDupesStore: ObservableObject {
             var freed: Int64 = 0
             var count = 0
             var skipped = 0
+            var actuallyRemoved = Set<String>()
             for (g, deletes, keep) in plan {
                 guard let keep else { continue }
                 for f in deletes {
+                    let stdPath = f.url.standardizedFileURL.path
+                    if protected.contains(where: { stdPath == $0 || stdPath.hasPrefix($0 + "/") }) { skipped += 1; continue }
                     // Cópia idêntica: confere byte a byte com a que fica.
                     if !g.similar && !CrossDupesStore.identical(f.url, keep.url) { skipped += 1; continue }
                     do {
                         try FileManager.default.trashItem(at: f.url, resultingItemURL: nil)
                         freed += f.size
                         count += 1
+                        actuallyRemoved.insert(f.id)
                     } catch { skipped += 1 }
                 }
             }
-            let fr = freed, c = count, sk = skipped
+            let fr = freed, c = count, sk = skipped, removed = actuallyRemoved
             await MainActor.run {
                 self.isScanning = false
                 if c > 0 {
                     history.add(HistoryEntry(date: Date(), kind: .duplicates, title: "Duplicados entre discos para a Lixeira", detail: "\(c) arquivos", bytes: fr))
                 }
-                self.message = "\(c) cópias foram para a Lixeira (\(formatBytes(fr)))." + (sk > 0 ? " \(sk) foram mantidas porque não eram 100% iguais ou estavam em uso." : "")
+                self.message = "\(c) cópias foram para a Lixeira (\(formatBytes(fr)))." + (sk > 0 ? " \(sk) foram mantidas porque não eram 100% iguais, estavam protegidas ou em uso." : "")
                 SoundFX.shared.play(.zap)
                 self.groups = self.groups.compactMap { g in
-                    let rest = g.files.filter { !self.toDelete.contains($0.id) }
+                    let rest = g.files.filter { !removed.contains($0.id) }
                     return rest.count > 1 ? DupeGroup(files: rest, similar: g.similar) : nil
                 }
-                self.toDelete = []
+                self.toDelete.subtract(removed)
                 self.status = ""
             }
         }
@@ -248,7 +270,7 @@ struct CrossDupesView: View {
                     .pickerStyle(.segmented).frame(width: 260)
                     Toggle("Fotos parecidas", isOn: $store.includeSimilar).toggleStyle(.switch).font(.mono(11))
                     Spacer()
-                    Button { store.scan(volumes: app.volumes) } label: { Label(store.isScanning ? "Caçando…" : "Caçar cópias", systemImage: "scope") }
+                    Button { store.scan(volumes: app.volumes, protected: app.protectedFolders) } label: { Label(store.isScanning ? "Caçando…" : "Caçar cópias", systemImage: "scope") }
                         .buttonStyle(NeonButtonStyle(color: theme.secondary, prominent: true))
                         .disabled(store.isScanning)
                 }
@@ -308,7 +330,7 @@ struct CrossDupesView: View {
             .padding(26)
         }
         .alert("Apagar as cópias marcadas?", isPresented: $confirm) {
-            Button("Mandar \(formatBytes(store.reclaimable)) para a Lixeira", role: .destructive) { store.deleteSelected(history: history) }
+            Button("Mandar \(formatBytes(store.reclaimable)) para a Lixeira", role: .destructive) { store.deleteSelected(history: history, protected: app.protectedFolders) }
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text("Cada cópia idêntica é conferida byte a byte com a que fica antes de sair. Elas vão para a Lixeira do disco onde estão.")
@@ -333,11 +355,14 @@ final class HUDCenter: ObservableObject {
     static let shared = HUDCenter()
     @Published var messages: [HUDMessage] = []
 
-    func show(_ title: String, _ text: String, symbol: String = "bolt.fill", actionTitle: String? = nil, action: (() -> Void)? = nil) {
+    func show(_ title: String, _ text: String, symbol: String = "bolt.fill", actionTitle: String? = nil, notifySystem: Bool = true, section: AppSection? = nil, action: (() -> Void)? = nil) {
         let m = HUDMessage(title: title, text: text, symbol: symbol, actionTitle: actionTitle, action: action)
         messages.append(m)
         if messages.count > 3 { messages.removeFirst() }
         SoundFX.shared.play(.bootLine)
+        if notifySystem && !NSApp.isActive {
+            SystemNotifier.shared.post(title: "TurboClean: \(title)", body: text, section: section)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + (action == nil ? 6 : 15)) { [weak self] in
             self?.messages.removeAll { $0.id == m.id }
         }

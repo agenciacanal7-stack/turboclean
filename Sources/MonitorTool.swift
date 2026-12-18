@@ -161,9 +161,16 @@ final class MonitorStore: ObservableObject {
                 if let since = heavySince[pid], now - since > 10, !alerted.contains(pid) {
                     alerted.insert(pid)
                     let reason = cpuPercent > 85 ? "está usando \(Int(cpuPercent))% do processador" : "está usando \(formatBytes(Int64(usage.ri_phys_footprint))) de memória"
-                    alerts.insert("⚠️ \(app.localizedName ?? "Um app") \(reason).", at: 0)
+                    let appName = app.localizedName ?? "Um app"
+                    alerts.insert("⚠️ \(appName) \(reason).", at: 0)
                     if alerts.count > 5 { alerts.removeLast() }
                     SoundFX.shared.play(.error)
+                    SystemNotifier.shared.post(
+                        id: "monitor-heavy-\(pid)",
+                        title: "TurboClean: \(appName) pesado ⚠️",
+                        body: "\(appName) \(reason). Clique para abrir o Desempenho.",
+                        section: .monitor
+                    )
                 }
             } else {
                 heavySince[pid] = nil
@@ -201,6 +208,7 @@ struct MonitorView: View {
                         symbol: "gauge.with.dots.needle.67percent"
                     )
                     Spacer()
+                    AIAskButton(theme: theme, title: "IA: por que está lento?") { AIPrompts.performance(store, app: app) }
                     Button {
                         SoundFX.shared.play(.click)
                         withAnimation { app.showTurbo = true }

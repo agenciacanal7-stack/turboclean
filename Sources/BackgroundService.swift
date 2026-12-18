@@ -2,6 +2,76 @@ import SwiftUI
 import AppKit
 import UserNotifications
 
+// MARK: - Notificações nativas do macOS (aparecem sobre outros apps e abrem o TurboClean ao clicar)
+
+final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = SystemNotifier()
+
+    @MainActor weak var app: AppState?
+    @MainActor var openMainWindow: (() -> Void)?
+
+    private override init() { super.init() }
+
+    private var isBundledApp: Bool {
+        Bundle.main.bundleIdentifier != nil
+    }
+
+    func configure() {
+        guard isBundledApp else { return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func post(id: String = UUID().uuidString, title: String, body: String, section: AppSection? = nil) {
+        guard isBundledApp else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        if #available(macOS 12.0, *) {
+            content.interruptionLevel = .timeSensitive
+        }
+        if let section {
+            content.userInfo = ["section": section.rawValue]
+        }
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    }
+
+    /// Garante que o banner apareça na tela mesmo com o TurboClean em primeiro ou segundo plano.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    /// Ao clicar na notificação, ativa o TurboClean, traz a janela para frente e abre a tela correspondente.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let sectionRaw = response.notification.request.content.userInfo["section"] as? String
+        Task { @MainActor in
+            if let sectionRaw, let target = AppSection(rawValue: sectionRaw) {
+                self.app?.section = target
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            if let mainWindow = NSApp.windows.first(where: { $0.canBecomeMain && $0.title == "TurboClean" })
+                ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.level == .normal }) {
+                if mainWindow.isMiniaturized { mainWindow.deminiaturize(nil) }
+                mainWindow.makeKeyAndOrderFront(nil)
+            } else {
+                self.openMainWindow?()
+            }
+        }
+        completionHandler()
+    }
+}
+
 struct WatchedFolder: Codable, Identifiable, Hashable {
     var id = UUID()
     var path: String
@@ -24,12 +94,13 @@ final class BackgroundService: ObservableObject {
     @Published var lastMessage: String?
 
     private var timer: Timer?
+    private var isOrganizingWatched = false
     weak var history: HistoryStore?
     weak var app: AppState?
     weak var organizer: OrganizerStore?
 
-    /// Categorias que a limpeza automática usa: só lixo que o Mac recria sozinho.
-    static let autoCategories: Set<String> = ["browsers", "appcaches", "sandboxcaches", "chromiumcaches", "logs", "temp", "developer"]
+    /// Categorias que a limpeza automática usa: só lixo seguro que o Mac recria sozinho (sem tocar em caches pesados de dev).
+    static let autoCategories: Set<String> = ["browsers", "appcaches", "sandboxcaches", "chromiumcaches", "systemcaches", "logs", "temp", "partialdownloads"]
 
     init() {
         let d = UserDefaults.standard
@@ -128,38 +199,49 @@ final class BackgroundService: ObservableObject {
     }
 
     func organizeWatched() {
-        guard let history = history else { return }
+        guard !isOrganizingWatched, let history = history else { return }
         let protected = app?.protectedFolders ?? []
-        for folder in watched where folder.enabled {
-            guard FileManager.default.fileExists(atPath: folder.path) else { continue }
-            if organizer?.validate(folder.url) != nil { continue }
-            // Só arquivos parados há pelo menos 2 minutos (evita mexer em downloads em andamento).
-            let moves = OrganizerStore.computePlan(folder: folder.url, mode: folder.organizeMode, rules: organizer?.rules ?? SubjectRule.defaults, unmatchedToOthers: false, minAge: 120)
-            guard !moves.isEmpty else { continue }
-            let result = OrganizerStore.perform(moves, in: folder.url, protected: protected)
-            if !result.records.isEmpty {
-                history.add(HistoryEntry(
-                    date: Date(), kind: .organize,
-                    title: "Organização automática: \(folder.url.lastPathComponent)",
-                    detail: "\(result.records.count) arquivos arrumados em segundo plano",
-                    bytes: moves.reduce(0) { $0 + $1.size },
-                    moves: result.records, createdFolders: result.created
-                ))
+        let rules = organizer?.rules ?? SubjectRule.defaults
+        let activeFolders = watched.filter { folder in
+            folder.enabled && FileManager.default.fileExists(atPath: folder.path) && organizer?.validate(folder.url) == nil
+        }
+        guard !activeFolders.isEmpty else { return }
+        isOrganizingWatched = true
+
+        Task {
+            let entries = await Task.detached(priority: .utility) { () -> [HistoryEntry] in
+                var createdEntries: [HistoryEntry] = []
+                for folder in activeFolders {
+                    // Só arquivos parados há pelo menos 2 minutos (evita mexer em downloads em andamento).
+                    let moves = OrganizerStore.computePlan(folder: folder.url, mode: folder.organizeMode, rules: rules, unmatchedToOthers: false, minAge: 120)
+                    guard !moves.isEmpty else { continue }
+                    let result = OrganizerStore.perform(moves, in: folder.url, protected: protected)
+                    if !result.records.isEmpty {
+                        createdEntries.append(HistoryEntry(
+                            date: Date(), kind: .organize,
+                            title: "Organização automática: \(folder.url.lastPathComponent)",
+                            detail: "\(result.records.count) arquivos arrumados em segundo plano",
+                            bytes: moves.reduce(0) { $0 + $1.size },
+                            moves: result.records, createdFolders: result.created
+                        ))
+                    }
+                }
+                return createdEntries
+            }.value
+            for entry in entries {
+                history.add(entry)
             }
+            self.isOrganizingWatched = false
         }
     }
 
     // MARK: - Avisos
 
     func requestNotifications() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        SystemNotifier.shared.configure()
     }
 
-    private func notify(title: String, body: String) {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    private func notify(title: String, body: String, section: AppSection = .clean) {
+        SystemNotifier.shared.post(title: title, body: body, section: section)
     }
 }

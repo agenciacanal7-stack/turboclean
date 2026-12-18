@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Temas
 
 enum ThemeKind: String, CaseIterable, Identifiable {
-    case vintage, neon, terminal, amber, matrix, tron, crt
+    case vintage, neon, terminal, amber, matrix, tron, crt, gameboy, cyberpunk, neogeo, vaporwave
 
     var id: String { rawValue }
 
@@ -16,17 +16,38 @@ enum ThemeKind: String, CaseIterable, Identifiable {
         case .matrix: return "Matrix"
         case .tron: return "Tron"
         case .crt: return "TV de Tubo"
+        case .gameboy: return "GameBoy Clássico"
+        case .cyberpunk: return "Cyberpunk 2077"
+        case .neogeo: return "Neo-Geo Arcade"
+        case .vaporwave: return "Vaporwave Sunset"
         }
     }
 
-    /// Conquista que libera a skin (nil = já vem liberada).
+    /// Conquista que libera a skin (nil = gratuita ou vendida na Loja).
     var unlockedBy: Achievement? {
         switch self {
-        case .vintage, .neon, .terminal, .amber: return nil
         case .matrix: return .firstMission
         case .tron: return .firstGB
         case .crt: return .organizer
+        default: return nil
         }
+    }
+
+    /// Preço em TurboCoins na Loja do Fliperama (nil = não é item da loja).
+    var shopPrice: Int? {
+        switch self {
+        case .gameboy: return 120
+        case .neogeo: return 160
+        case .cyberpunk: return 200
+        case .vaporwave: return 240
+        default: return nil
+        }
+    }
+
+    var lockHint: String {
+        if let a = unlockedBy { return a.hint }
+        if let p = shopPrice { return "\(p) fichas na Loja" }
+        return ""
     }
 }
 
@@ -120,6 +141,54 @@ struct Theme {
                 dim: Color(red: 0.65, green: 0.48, blue: 0.25),
                 danger: Color(red: 1.0, green: 0.3, blue: 0.2)
             )
+        case .gameboy:
+            // Verde oliva clássico de tela LCD portátil, contraste confortável no escuro.
+            return Theme(
+                primary: Color(red: 0.61, green: 0.74, blue: 0.06),
+                secondary: Color(red: 0.55, green: 0.67, blue: 0.06),
+                accent: Color(red: 0.78, green: 0.88, blue: 0.36),
+                background: Color(red: 0.05, green: 0.11, blue: 0.05),
+                panel: Color(red: 0.09, green: 0.18, blue: 0.08),
+                text: Color(red: 0.86, green: 0.93, blue: 0.68),
+                dim: Color(red: 0.42, green: 0.56, blue: 0.32),
+                danger: Color(red: 0.92, green: 0.52, blue: 0.22)
+            )
+        case .cyberpunk:
+            // Amarelo elétrico + ciano + carvão noturno.
+            return Theme(
+                primary: Color(red: 0.99, green: 0.93, blue: 0.04),
+                secondary: Color(red: 0.0, green: 0.94, blue: 1.0),
+                accent: Color(red: 1.0, green: 0.16, blue: 0.44),
+                background: Color(red: 0.05, green: 0.04, blue: 0.07),
+                panel: Color(red: 0.1, green: 0.08, blue: 0.14),
+                text: Color(red: 0.96, green: 0.96, blue: 0.98),
+                dim: Color(red: 0.58, green: 0.54, blue: 0.68),
+                danger: Color(red: 1.0, green: 0.18, blue: 0.34)
+            )
+        case .neogeo:
+            // Gabinete MVS vermelho + dourado + preto piano.
+            return Theme(
+                primary: Color(red: 1.0, green: 0.24, blue: 0.22),
+                secondary: Color(red: 1.0, green: 0.78, blue: 0.16),
+                accent: Color(red: 0.25, green: 0.78, blue: 1.0),
+                background: Color(red: 0.05, green: 0.04, blue: 0.05),
+                panel: Color(red: 0.12, green: 0.08, blue: 0.09),
+                text: Color(red: 0.98, green: 0.95, blue: 0.92),
+                dim: Color(red: 0.62, green: 0.52, blue: 0.52),
+                danger: Color(red: 1.0, green: 0.35, blue: 0.2)
+            )
+        case .vaporwave:
+            // Pôr do sol pastel: pêssego, magenta e turquesa.
+            return Theme(
+                primary: Color(red: 1.0, green: 0.46, blue: 0.72),
+                secondary: Color(red: 0.34, green: 0.92, blue: 0.88),
+                accent: Color(red: 1.0, green: 0.74, blue: 0.42),
+                background: Color(red: 0.07, green: 0.04, blue: 0.12),
+                panel: Color(red: 0.13, green: 0.08, blue: 0.21),
+                text: Color(red: 0.98, green: 0.92, blue: 0.99),
+                dim: Color(red: 0.64, green: 0.54, blue: 0.76),
+                danger: Color(red: 1.0, green: 0.38, blue: 0.38)
+            )
         }
     }
 }
@@ -154,20 +223,32 @@ struct NeonPanel: ViewModifier {
         let c = color ?? theme.primary
         return content
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [theme.panel.opacity(0.96), theme.background.opacity(0.92)],
+                            colors: [theme.panel.opacity(0.98), theme.background.opacity(0.94)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(c.opacity(glow ? 0.65 : 0.3), lineWidth: glow ? 1.4 : 1)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.13), Color.black.opacity(0.42)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.5
+                    )
             )
-            .shadow(color: glow ? c.opacity(0.28) : Color.black.opacity(0.35), radius: glow ? 10 : 5, y: 2)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .inset(by: 3)
+                    .stroke(c.opacity(glow ? 0.72 : 0.28), lineWidth: glow ? 1.5 : 1)
+            )
+            .shadow(color: glow ? c.opacity(0.32) : Color.black.opacity(0.38), radius: glow ? 12 : 6, y: glow ? 0 : 3)
     }
 }
 
@@ -632,16 +713,23 @@ struct NeonCheckBox: View {
             action()
         } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 4)
-                    .stroke(state == .off ? theme.dim : theme.primary, lineWidth: 1.5)
-                    .frame(width: 18, height: 18)
-                if state != .off {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(theme.primary)
-                        .frame(width: state == .on ? 11 : 10, height: state == .on ? 11 : 3)
-                        .neonGlow(theme.primary, radius: 4)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(state == .off ? theme.background.opacity(0.65) : theme.primary)
+                    .frame(width: 19, height: 19)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(state == .off ? theme.dim.opacity(0.75) : theme.primary, lineWidth: 1.5)
+                    .frame(width: 19, height: 19)
+                if state == .on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundColor(.black)
+                } else if state == .mixed {
+                    Image(systemName: "minus")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundColor(.black)
                 }
             }
+            .shadow(color: state == .off ? .clear : theme.primary.opacity(0.45), radius: 5)
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
         }

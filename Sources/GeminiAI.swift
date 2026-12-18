@@ -57,6 +57,68 @@ struct AITurn: Identifiable, Equatable {
     let text: String
 }
 
+/// Personalidades desbloqueáveis no Fliperama para o Robô IA (Gemini).
+enum AIPersona: String, CaseIterable, Identifiable {
+    case calm, jarvis, retro80s, zen, hacker
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .calm: return "Turbo Calmo"
+        case .jarvis: return "Jarvis Executivo"
+        case .retro80s: return "Fliperama 80s"
+        case .zen: return "Coach Zen"
+        case .hacker: return "Hacker Sarcástico"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .calm: return "Padrão gentil, claro e sem pressa"
+        case .jarvis: return "Elegante, estratégico e objetivo como um mordomo IA"
+        case .retro80s: return "Energia de locutor de fliperama dos anos 80"
+        case .zen: return "Respiração, foco e organização minimalista"
+        case .hacker: return "Humor ácido de terminal, direto ao ponto"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .calm: return "cpu.fill"
+        case .jarvis: return "brain.head.profile"
+        case .retro80s: return "gamecontroller.fill"
+        case .zen: return "leaf.fill"
+        case .hacker: return "terminal.fill"
+        }
+    }
+
+    var shopPrice: Int? {
+        switch self {
+        case .calm: return nil
+        case .retro80s: return 140
+        case .zen: return 140
+        case .jarvis: return 180
+        case .hacker: return 220
+        }
+    }
+
+    var instruction: String {
+        switch self {
+        case .calm:
+            return ""
+        case .jarvis:
+            return "\nPersonalidade ativa: JARVIS EXECUTIVO — fale como um assistente de elite britânico adaptado ao português do Brasil (chame o Micael de 'Senhor' de forma leve e cordial, mantenha precisão executiva e calma absoluta)."
+        case .retro80s:
+            return "\nPersonalidade ativa: FLIPERAMA ANOS 80 — use energia divertida de apresentador de arcade retrô (use termos leves como 'Player 1', 'combo', 'fase limpa', 'high score'), sem perder a clareza nem alongar o texto."
+        case .zen:
+            return "\nPersonalidade ativa: COACH ZEN — fale com serenidade minimalista, incentivando paz mental e espaço limpo no Mac, sem pressa nem ansiedade."
+        case .hacker:
+            return "\nPersonalidade ativa: HACKER SARCÁSTICO — use humor ácido e inteligente sobre caches gigantes e apps folgados, com gírias sutis de dev, mas sempre respeitoso, útil e curto."
+        }
+    }
+}
+
 /// Integração com a API do Google Gemini (texto e voz).
 /// A chave é do próprio Micael e fica no Keychain. Só nomes, tamanhos e números são enviados, nunca o conteúdo de arquivos.
 @MainActor
@@ -67,6 +129,9 @@ final class GeminiAI: ObservableObject {
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "aiEnabled") }
     }
+    @Published var persona: AIPersona {
+        didSet { UserDefaults.standard.set(persona.rawValue, forKey: "aiPersona") }
+    }
     @Published private(set) var lastTextModel: String?
     @Published private(set) var lastTTSModel: String?
 
@@ -75,8 +140,8 @@ final class GeminiAI: ObservableObject {
     private static let base = "https://generativelanguage.googleapis.com/v1beta/models/"
 
     /// Modelos tentados em ordem (o primeiro que responder fica guardado). Se o Google aposentar um, o app pula para o próximo.
-    static let textModels = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"]
-    static let ttsModels = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+    static let textModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.0-flash"]
+    static let ttsModels = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
 
     static let systemPrompt = """
     Você é o TURBO, o robô assistente do app TurboClean, que limpa e organiza o Mac Mini M1 do Micael.
@@ -85,11 +150,16 @@ final class GeminiAI: ObservableObject {
     Comece com uma linha de resumo. Use os marcadores ✅ (pode tirar sem medo), ⚠️ (revise antes) e ⛔ (não mexa) quando falar de arquivos ou apps.
     Nunca invente arquivos ou números que não estão nos dados. Se não souber, diga que não sabe.
     Nunca sugira comandos perigosos no Terminal (como rm -rf ou sudo). Prefira as ferramentas do próprio TurboClean.
-    Ferramentas do TurboClean: Limpeza, Turbo de 1 botão, Pesados & Clones (Grandes, Duplicados, Fotos Parecidas e Cópias entre HDs), Organizar, Mudança HD, Desinstalar, Desempenho e Manutenção (Inicialização, Saúde do Disco, Oficina e Modo Mac Novo).
+    Ferramentas do TurboClean: Limpeza, Robô IA, Turbo de 1 botão, Pesados & Clones (Grandes, Duplicados, Fotos Parecidas e Cópias entre Discos), Organizar (com Busca IA por conteúdo/OCR), Mudança HD, Desinstalar, Desempenho, Manutenção (Inicialização, Saúde do Disco, Oficina e Modo Mac Novo) e OFFTime.
     """
+
+    var activeSystemPrompt: String {
+        Self.systemPrompt + persona.instruction
+    }
 
     private init() {
         enabled = UserDefaults.standard.object(forKey: "aiEnabled") as? Bool ?? true
+        persona = AIPersona(rawValue: UserDefaults.standard.string(forKey: "aiPersona") ?? "") ?? .calm
         cachedKey = Keychain.read(Self.keyAccount)
         hasKey = !(cachedKey ?? "").isEmpty
     }
@@ -119,7 +189,13 @@ final class GeminiAI: ObservableObject {
 
     // MARK: Texto
 
-    func ask(_ prompt: String, history: [AITurn] = [], system: String? = nil) async throws -> String {
+    func ask(
+        _ prompt: String,
+        history: [AITurn] = [],
+        system: String? = nil,
+        jsonMode: Bool = false,
+        temperature: Double = 0.6
+    ) async throws -> String {
         guard let key = cachedKey, !key.isEmpty else {
             throw GeminiError(message: "Falta colar a chave do Gemini em Ajustes → Inteligência Artificial.")
         }
@@ -127,10 +203,17 @@ final class GeminiAI: ObservableObject {
             ["role": turn.fromUser ? "user" : "model", "parts": [["text": turn.text]]]
         }
         contents.append(["role": "user", "parts": [["text": prompt]]])
+        var genConfig: [String: Any] = [
+            "temperature": temperature,
+            "maxOutputTokens": 2048,
+        ]
+        if jsonMode {
+            genConfig["responseMimeType"] = "application/json"
+        }
         let body: [String: Any] = [
-            "systemInstruction": ["parts": [["text": system ?? Self.systemPrompt]]],
+            "systemInstruction": ["parts": [["text": system ?? activeSystemPrompt]]],
             "contents": contents,
-            "generationConfig": ["temperature": 0.6, "maxOutputTokens": 2048],
+            "generationConfig": genConfig,
         ]
         var models = Self.textModels
         if let remembered = UserDefaults.standard.string(forKey: "geminiTextModel"), let i = models.firstIndex(of: remembered) {
@@ -157,6 +240,39 @@ final class GeminiAI: ObservableObject {
         throw lastError
     }
 
+    /// Solicita resposta estruturada em JSON nativo (`responseMimeType: application/json`) e decodifica direto para `T`.
+    func askJSON<T: Decodable>(
+        _ type: T.Type,
+        prompt: String,
+        system: String? = nil,
+        temperature: Double = 0.2
+    ) async throws -> T {
+        let raw = try await ask(prompt, history: [], system: system, jsonMode: true, temperature: temperature)
+        let cleaned = Self.stripJSONFences(raw)
+        guard let data = cleaned.data(using: .utf8) else {
+            throw GeminiError(message: "Resposta JSON inválida do Gemini.")
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw GeminiError(message: "Não consegui interpretar o JSON do Gemini.")
+        }
+    }
+
+    private static func stripJSONFences(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("```") {
+            if let nl = s.firstIndex(of: "\n") {
+                s = String(s[s.index(after: nl)...])
+            }
+            if s.hasSuffix("```") {
+                s = String(s.dropLast(3))
+            }
+            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return s
+    }
+
     /// Confere se a chave funciona.
     func test() async -> (ok: Bool, message: String) {
         do {
@@ -174,44 +290,21 @@ final class GeminiAI: ObservableObject {
         guard let key = cachedKey, !key.isEmpty else {
             throw GeminiError(message: "Falta a chave do Gemini.")
         }
-        var attempts: [(String, Bool)] = []  // (modelo, formato novo?)
         var models = Self.ttsModels
         if let remembered = UserDefaults.standard.string(forKey: "geminiTTSModel"), let i = models.firstIndex(of: remembered) {
             models.remove(at: i)
             models.insert(remembered, at: 0)
         }
-        let rememberedFormat = UserDefaults.standard.object(forKey: "geminiTTSNewFormat") as? Bool
-        for m in models {
-            if m.contains("3.8") {
-                if rememberedFormat == false { attempts += [(m, false), (m, true)] } else { attempts += [(m, true), (m, false)] }
-            } else {
-                attempts.append((m, false))
-            }
-        }
         var lastError: Error = GeminiError(message: "Não consegui gerar a voz.")
-        for (model, newFormat) in attempts {
-            let body: [String: Any]
-            if newFormat {
-                var part: [String: Any] = ["text": text]
-                if !style.isEmpty { part["speech_metadata"] = ["style": style] }
-                body = [
-                    "contents": [["role": "user", "parts": [part]]],
-                    "generationConfig": [
-                        "responseModalities": ["AUDIO"],
-                        "speechConfig": ["voiceConfig": ["voice": voice]],
-                    ],
-                ]
-            } else {
-                // Só o texto final: instruções de estilo no prompt eram LIDAS em voz alta pelo modelo.
-                let spoken = text
-                body = [
-                    "contents": [["role": "user", "parts": [["text": spoken]]]],
-                    "generationConfig": [
-                        "responseModalities": ["AUDIO"],
-                        "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]],
-                    ],
-                ]
-            }
+        for model in models {
+            // Só o texto final: instruções de estilo no prompt eram lidas em voz alta pelo modelo.
+            let body: [String: Any] = [
+                "contents": [["role": "user", "parts": [["text": text]]]],
+                "generationConfig": [
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]],
+                ],
+            ]
             do {
                 let json = try await post(model: model, body: body, key: key, timeout: 60)
                 guard let (data, mime) = Self.extractAudio(json) else {
@@ -219,7 +312,6 @@ final class GeminiAI: ObservableObject {
                     continue
                 }
                 UserDefaults.standard.set(model, forKey: "geminiTTSModel")
-                UserDefaults.standard.set(newFormat, forKey: "geminiTTSNewFormat")
                 lastTTSModel = model
                 return Self.asWAV(data, mime: mime)
             } catch let e as HTTPProblem {

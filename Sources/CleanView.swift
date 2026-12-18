@@ -29,6 +29,9 @@ struct CleanView: View {
                         symbol: "sparkles",
                         helpText: "Escolha um disco abaixo, marque as caixinhas que deseja limpar e clique em Limpar agora. Itens pessoais vão primeiro para a Lixeira quando o Modo Seguro está ligado."
                     )
+                    if !cleaner.results.isEmpty && !cleaner.isScanning {
+                        AIAskButton(theme: theme, title: "IA: o que limpar?") { AIPrompts.clean(cleaner) }
+                    }
                     EmptyTrashButton {
                         cleaner.scan(volume: app.selectedVolume, protected: app.protectedFolders)
                     }
@@ -77,6 +80,20 @@ struct CleanView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         summary(theme)
+                        if let aiMsg = cleaner.aiPickSummary {
+                            HStack(spacing: 10) {
+                                Image(systemName: "sparkles").foregroundColor(theme.accent)
+                                Text(aiMsg)
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .foregroundColor(theme.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer()
+                                Button { cleaner.aiPickSummary = nil } label: { Image(systemName: "xmark") }
+                                    .buttonStyle(.borderless).foregroundColor(theme.dim)
+                            }
+                            .padding(12)
+                            .vintagePanel(theme, color: theme.accent, lit: true)
+                        }
                         if cleaner.localSnapshotsCount > 0 {
                             HStack(spacing: 14) {
                                 CRTIcon(theme: theme, symbol: "clock.arrow.2.circlepath", color: theme.secondary, size: 42, lit: true)
@@ -170,11 +187,20 @@ struct CleanView: View {
                         .font(.arcade(13, .bold))
                         .foregroundColor(theme.secondary)
                     Spacer()
+                    Button {
+                        cleaner.aiSmartSelect()
+                    } label: {
+                        Label(cleaner.isAIPicking ? "IA escolhendo…" : "Seleção IA", systemImage: "wand.and.stars")
+                    }
+                    .buttonStyle(NeonButtonStyle(color: theme.accent, prominent: true))
+                    .disabled(cleaner.isBusy || cleaner.isAIPicking || cleaner.totalSize == 0)
+                    .help("A IA escolhe e marca automaticamente o que é seguro limpar agora.")
+
                     Button(cleaner.allSelected ? "Desmarcar tudo" : "Selecionar tudo") {
                         SoundFX.shared.play(.toggle)
                         if cleaner.allSelected { cleaner.deselectAll() } else { cleaner.selectAll() }
                     }
-                    .buttonStyle(NeonButtonStyle(color: theme.accent))
+                    .buttonStyle(NeonButtonStyle(color: theme.dim))
                     .disabled(cleaner.isBusy || cleaner.totalSize == 0)
                 }
                 NeonProgressBar(theme: theme, value: cleaner.totalSize > 0 ? Double(cleaner.selectedSize) / Double(cleaner.totalSize) : 0)

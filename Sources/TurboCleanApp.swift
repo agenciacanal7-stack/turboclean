@@ -5,6 +5,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        SystemNotifier.shared.configure()
         DDCController.recoverIfNeeded()
     }
 
@@ -32,7 +33,10 @@ struct TurboCleanApp: App {
     @StateObject private var mover = MoveStore()
     @StateObject private var crossDupes = CrossDupesStore()
     @StateObject private var advisor = PerformanceAdvisor()
+    @StateObject private var contentSearch = ContentSearchStore()
+    @StateObject private var diskMap = DiskMapStore()
     @StateObject private var offtime = OFFTimeStore.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         Window("TurboClean", id: "main") {
@@ -52,8 +56,15 @@ struct TurboCleanApp: App {
                 .environmentObject(mover)
                 .environmentObject(crossDupes)
                 .environmentObject(advisor)
+                .environmentObject(contentSearch)
+                .environmentObject(diskMap)
                 .environmentObject(offtime)
                 .onAppear {
+                    SystemNotifier.shared.app = app
+                    SystemNotifier.shared.openMainWindow = { [openWindow] in
+                        openWindow(id: "main")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
                     Watchdog.shared.start()
                     DiskForecast.shared.sample()
                     background.history = history

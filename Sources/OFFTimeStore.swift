@@ -136,15 +136,24 @@ final class OFFTimeStore: ObservableObject {
     private var cursorHidden: Bool = false
 
     init() {
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tick()
-            }
-        }
-        if let ticker {
-            RunLoop.main.add(ticker, forMode: .common)
-        }
         refreshRunningApps()
+    }
+
+    /// Liga o timer de 0.25s somente enquanto há contagem, monitoramento ou Blackout ativo.
+    private func updateTicker() {
+        let needsTicker = running || smartWaiting || blackoutActive
+        if needsTicker && ticker == nil {
+            let t = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.tick()
+                }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            ticker = t
+        } else if !needsTicker, let t = ticker {
+            t.invalidate()
+            ticker = nil
+        }
     }
 
     // MARK: - Formatação
@@ -256,6 +265,7 @@ final class OFFTimeStore: ObservableObject {
         running = true
         paused = false
         statusLine = "Contagem ativa"
+        updateTicker()
 
         SoundFX.shared.play(.click)
         notify(title: "OFFTime iniciado", body: "Tempo restante: \(Self.formatClock(secs))")
@@ -278,6 +288,7 @@ final class OFFTimeStore: ObservableObject {
             running = true
             statusLine = "Contagem ativa"
         }
+        updateTicker()
         SoundFX.shared.play(.click)
     }
 
@@ -300,6 +311,7 @@ final class OFFTimeStore: ObservableObject {
         alertBanner = nil
         restoreBlackout()
         statusLine = "Pronto"
+        updateTicker()
         releaseAssertionsIfIdle()
         SoundFX.shared.play(.click)
     }
@@ -374,6 +386,7 @@ final class OFFTimeStore: ObservableObject {
             notify(title: "OFFTime concluído", body: "O temporizador terminou. Nenhuma ação de energia foi executada.")
             NSApp.activate(ignoringOtherApps: true)
         }
+        updateTicker()
         releaseAssertionsIfIdle()
     }
 
@@ -401,6 +414,7 @@ final class OFFTimeStore: ObservableObject {
         blackoutActive = true
         blackoutStartedAt = ProcessInfo.processInfo.systemUptime
         statusLine = "Blackout ativo"
+        updateTicker()
 
         NSApp.activate(ignoringOtherApps: true)
 
@@ -470,6 +484,7 @@ final class OFFTimeStore: ObservableObject {
             if !running && !paused && !smartWaiting && !ejecting {
                 statusLine = "Pronto"
             }
+            updateTicker()
             releaseAssertionsIfIdle()
 
             if terminating {
@@ -834,6 +849,7 @@ final class OFFTimeStore: ObservableObject {
         alertBanner = nil
         smartStatus = "Monitorando \(name) (PID \(pid))"
         statusLine = "Monitorando \(name)"
+        updateTicker()
         SoundFX.shared.play(.click)
     }
 
@@ -862,6 +878,7 @@ final class OFFTimeStore: ObservableObject {
                 if (code != 0 && code != 1) || (code == 0 && currentStamp.isEmpty) || (code == 1 && !currentStamp.isEmpty) {
                     self.smartStatus = "Não foi possível confirmar o estado do processo."
                     self.statusLine = "Falha na verificação"
+                    self.updateTicker()
                     self.releaseAssertionsIfIdle()
                     return
                 }
@@ -880,12 +897,14 @@ final class OFFTimeStore: ObservableObject {
                     let verb = self.smartAction == .restart ? "Reinício" : "Desligamento"
                     self.alertBanner = "\(self.watchedName) encerrou. \(verb) em 60s."
                     self.statusLine = "\(verb) em 60s"
+                    self.updateTicker()
                     SoundFX.shared.play(.error)
                     self.notify(title: "Smart Finish", body: "\(self.watchedName) encerrou. \(verb) em 60 segundos.")
                     NSApp.activate(ignoringOtherApps: true)
                 } else {
                     self.statusLine = "Processo encerrado"
                     self.alertBanner = "\(self.watchedName) encerrou."
+                    self.updateTicker()
                     SoundFX.shared.play(.success)
                     self.notify(title: "Smart Finish", body: "\(self.watchedName) encerrou.")
                     NSApp.activate(ignoringOtherApps: true)
@@ -1031,11 +1050,6 @@ final class OFFTimeStore: ObservableObject {
     }
 
     private func notify(title: String, body: String) {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        let req = UNNotificationRequest(identifier: "offtime-\(UUID().uuidString)", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+        SystemNotifier.shared.post(id: "offtime-\(UUID().uuidString)", title: title, body: body, section: .offtime)
     }
 }

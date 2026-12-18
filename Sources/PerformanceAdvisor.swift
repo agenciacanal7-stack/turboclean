@@ -26,8 +26,8 @@ struct PerfSuggestion: Identifiable, Equatable {
     }
 }
 
-/// Observador automático de performance: lê o estado real do Mac e consulta o Gemini
-/// em segundo plano para sugerir melhorias sem o Micael precisar perguntar nada.
+/// Observador de performance: lê o estado real do Mac instantaneamente no local
+/// e consulta o Gemini sob demanda (ou no máximo 1x a cada 15 min ao abrir a tela), sem polling em segundo plano.
 @MainActor
 final class PerformanceAdvisor: ObservableObject {
     @Published private(set) var suggestions: [PerfSuggestion] = []
@@ -36,7 +36,7 @@ final class PerformanceAdvisor: ObservableObject {
     @Published private(set) var usedGemini = false
 
     private var lastAICall: Date?
-    private var timer: Timer?
+    private static let passiveCooldown: TimeInterval = 900 // 15 min entre chamadas passivas
     private weak var app: AppState?
     private weak var cleaner: CleanerStore?
     private weak var monitor: MonitorStore?
@@ -48,14 +48,14 @@ final class PerformanceAdvisor: ObservableObject {
         self.monitor = monitor
         self.startup = startup
 
-        // Primeira leitura rápida assim que o app abre.
-        observe(forceAI: false)
+        // Leitura local instantânea ao abrir o app (sem timer em segundo plano gastando cota do Gemini).
+        refreshLocalOnly()
+    }
 
-        // Observa em segundo plano a cada 3 minutos.
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.observe(forceAI: false) }
-        }
+    private func refreshLocalOnly() {
+        guard let app, let cleaner, let monitor else { return }
+        suggestions = buildLocalSuggestions(app: app, cleaner: cleaner, monitor: monitor, startup: startup)
+        lastObservedAt = Date()
     }
 
     func observe(forceAI: Bool) {
@@ -68,12 +68,12 @@ final class PerformanceAdvisor: ObservableObject {
         }
         lastObservedAt = Date()
 
-        // 2. Se o Gemini estiver ativo e respeitando o intervalo mínimo, pede leitura inteligente.
+        // 2. Consulta o Gemini sob demanda (forceAI) ou respeitando cooldown de 15 minutos ao abrir a tela.
         guard GeminiAI.shared.isReady else {
             usedGemini = false
             return
         }
-        if !forceAI, let last = lastAICall, Date().timeIntervalSince(last) < 180 {
+        if !forceAI, let last = lastAICall, Date().timeIntervalSince(last) < Self.passiveCooldown {
             return
         }
         guard !isObservingAI else { return }
@@ -210,20 +210,14 @@ final class PerformanceAdvisor: ObservableObject {
 
     private func fetchAISuggestions(snapshot: String) async -> [PerfSuggestion]? {
         let system = """
-        Você é o motor de observação automática do TurboClean no Mac do Micael (que tem TDAH e prefere textos curtos e diretos).
-        Analise os dados reais do Mac e devolva EXATAMENTE um JSON array com 2 a 3 sugestões práticas de performance.
-        Regras rígidas:
-        - Responda SOMENTE o JSON puro (sem crases, sem markdown, sem texto antes ou depois).
-        - Cada item: {"title": "até 36 caracteres", "detail": "1 frase curta de até 75 caracteres", "action": "clean|turbo|large|monitor|maintenance|organizer", "severity": "good|tip|warning"}
-        - Use os números reais dos dados. Nunca invente arquivos ou números.
+        Você é o motor de diagnóstico do TurboClean no Mac do Micael (que tem TDAH e prefere textos curtos e diretos).
+        Analise os dados reais do Mac e devolva um JSON array com 2 a 3 sugestões práticas de performance.
+        Cada item do array deve ter exatamente as chaves:
+        {"title": "até 36 caracteres", "detail": "1 frase curta de até 75 caracteres", "action": "clean|turbo|large|monitor|maintenance|organizer", "severity": "good|tip|warning"}
+        Use apenas os números reais dos dados. Nunca invente arquivos ou números.
         """
-        let prompt = "Dados atuais do Mac:\n\(snapshot)\n\nDevolva o JSON array com as 2 a 3 melhores sugestões de performance agora:"
-        guard let reply = try? await GeminiAI.shared.ask(prompt, history: [], system: system) else {
-            return nil
-        }
-        let cleaned = extractJSONArray(from: reply)
-        guard let data = cleaned.data(using: .utf8),
-              let raw = try? JSONDecoder().decode([RawAISuggestion].self, from: data) else {
+        let prompt = "Dados atuais do Mac:\n\(snapshot)\n\nDevolva o JSON array com as 2 a 3 melhores sugestões de performance agora."
+        guard let raw = try? await GeminiAI.shared.askJSON([RawAISuggestion].self, prompt: prompt, system: system, temperature: 0.2) else {
             return nil
         }
         return raw.map { item in
@@ -240,13 +234,6 @@ final class PerformanceAdvisor: ObservableObject {
                 fromAI: true
             )
         }
-    }
-
-    private func extractJSONArray(from text: String) -> String {
-        guard let start = text.firstIndex(of: "["),
-              let end = text.lastIndex(of: "]"),
-              start <= end else { return text }
-        return String(text[start...end])
     }
 
     private func mapAction(_ action: String) -> (label: String, symbol: String, section: AppSection?, turbo: Bool) {
@@ -292,7 +279,7 @@ struct AISuggestionsStrip: View {
                     SoundFX.shared.play(.click)
                     advisor.observe(forceAI: true)
                 } label: {
-                    Label("Reanalisar", systemImage: "arrow.clockwise")
+                    Label(advisor.usedGemini ? "Reanalisar IA" : "Analisar com IA", systemImage: "sparkles")
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                 }
                 .buttonStyle(.borderless)

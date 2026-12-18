@@ -126,45 +126,70 @@ final class UninstallerStore: ObservableObject {
         (selectedApp?.size ?? 0) + leftovers.filter { selectedLeftovers.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
 
-    /// Fecha o app, manda o app e os restos marcados para a Lixeira.
+    /// Fecha o app, aguarda encerrar e manda o app e os restos marcados para a Lixeira em segundo plano.
     func uninstall(history: HistoryStore) {
-        guard let app = selectedApp else { return }
-        let fm = FileManager.default
-        for running in NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID) {
+        guard let app = selectedApp, !isScanningLeftovers else { return }
+        let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID)
+        for running in runningApps {
             running.terminate()
         }
-        var removed: Int64 = 0
-        var failures = 0
-        // O app em si: se o macOS não deixar (apps da App Store são do sistema), o Finder pede a senha.
-        do {
-            try fm.trashItem(at: app.url, resultingItemURL: nil)
-            removed += app.size
-        } catch {
-            let path = app.url.path.replacingOccurrences(of: "\"", with: "\\\"")
-            let script = NSAppleScript(source: "tell application \"Finder\" to delete (POSIX file \"\(path)\" as alias)")
-            var err: NSDictionary?
-            script?.executeAndReturnError(&err)
-            if err == nil { removed += app.size } else { failures += 1 }
-        }
-        let lib = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library").path + "/"
-        for item in leftovers where selectedLeftovers.contains(item.id) {
-            // Segurança: só dentro da Biblioteca do usuário, nunca a pasta-mãe.
-            guard item.url.path.hasPrefix(lib), item.url.pathComponents.count > lib.split(separator: "/").count + 2 else { failures += 1; continue }
-            do {
-                try fm.trashItem(at: item.url, resultingItemURL: nil)
-                removed += item.size
-            } catch {
-                failures += 1
+        let targetLeftovers = leftovers.filter { selectedLeftovers.contains($0.id) }
+        let hadRunning = !runningApps.isEmpty
+        isScanningLeftovers = true
+
+        Task {
+            if hadRunning {
+                try? await Task.sleep(nanoseconds: 400_000_000)
             }
+            let outcome = await Task.detached(priority: .userInitiated) { () -> (removed: Int64, failures: Int) in
+                let fm = FileManager.default
+                var removed: Int64 = 0
+                var failures = 0
+                // O app em si: se o macOS não deixar (apps da App Store são do sistema), o Finder pede a senha.
+                do {
+                    try fm.trashItem(at: app.url, resultingItemURL: nil)
+                    removed += app.size
+                } catch {
+                    let path = app.url.path.replacingOccurrences(of: "\"", with: "\\\"")
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                    p.arguments = ["-e", "tell application \"Finder\" to delete (POSIX file \"\(path)\" as alias)"]
+                    p.standardOutput = FileHandle.nullDevice
+                    p.standardError = FileHandle.nullDevice
+                    do {
+                        try p.run()
+                        p.waitUntilExit()
+                        if p.terminationStatus == 0 { removed += app.size } else { failures += 1 }
+                    } catch {
+                        failures += 1
+                    }
+                }
+                let lib = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library").path + "/"
+                let libDepth = lib.split(separator: "/").count
+                for item in targetLeftovers {
+                    // Segurança: só dentro da Biblioteca do usuário, nunca a pasta-mãe.
+                    guard item.url.path.hasPrefix(lib), item.url.pathComponents.count > libDepth + 2 else { failures += 1; continue }
+                    do {
+                        try fm.trashItem(at: item.url, resultingItemURL: nil)
+                        removed += item.size
+                    } catch {
+                        failures += 1
+                    }
+                }
+                return (removed, failures)
+            }.value
+
+            SoundFX.shared.play(outcome.failures == 0 ? .success : .zap)
+            history.add(HistoryEntry(date: Date(), kind: .duplicates, title: "Desinstalou \(app.name)", detail: "App e \(targetLeftovers.count) restos para a Lixeira", bytes: outcome.removed))
+            self.message = outcome.failures == 0
+                ? "\(app.name) foi desinstalado: \(formatBytes(outcome.removed)) foram para a Lixeira."
+                : "\(app.name): \(formatBytes(outcome.removed)) foram para a Lixeira, mas \(outcome.failures) itens não puderam ser removidos."
+            self.isScanningLeftovers = false
+            self.selectedApp = nil
+            self.leftovers = []
+            self.selectedLeftovers = []
+            self.load()
         }
-        SoundFX.shared.play(failures == 0 ? .success : .zap)
-        history.add(HistoryEntry(date: Date(), kind: .duplicates, title: "Desinstalou \(app.name)", detail: "App e \(selectedLeftovers.count) restos para a Lixeira", bytes: removed))
-        message = failures == 0
-            ? "\(app.name) foi desinstalado: \(formatBytes(removed)) foram para a Lixeira."
-            : "\(app.name): \(formatBytes(removed)) foram para a Lixeira, mas \(failures) itens não puderam ser removidos."
-        selectedApp = nil
-        leftovers = []
-        load()
     }
 }
 

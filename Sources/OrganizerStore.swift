@@ -229,7 +229,7 @@ final class OrganizerStore: ObservableObject {
     }
 
     /// Move os arquivos. Só mexe em arquivos que estão diretamente dentro da pasta.
-    static func perform(_ moves: [PlannedMove], in folder: URL, protected: [String]) -> (records: [MoveRecord], created: [String], failures: Int) {
+    nonisolated static func perform(_ moves: [PlannedMove], in folder: URL, protected: [String]) -> (records: [MoveRecord], created: [String], failures: Int) {
         let fm = FileManager.default
         var records: [MoveRecord] = []
         var createdFolders: [String] = []
@@ -365,7 +365,7 @@ final class OrganizerStore: ObservableObject {
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
-    static func uniqueURL(in folder: URL, for name: String) -> URL {
+    nonisolated static func uniqueURL(in folder: URL, for name: String) -> URL {
         let fm = FileManager.default
         var candidate = folder.appendingPathComponent(name)
         guard fm.fileExists(atPath: candidate.path) else { return candidate }

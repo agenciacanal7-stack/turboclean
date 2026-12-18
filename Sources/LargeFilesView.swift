@@ -10,9 +10,9 @@ struct LargeFilesView: View {
         var title: String {
             switch self {
             case .large: return "Grandes"
-            case .dupes: return "Duplicados"
+            case .dupes: return "Duplicados (Pasta)"
             case .similar: return "Fotos Parecidas"
-            case .crossdupes: return "Entre HDs"
+            case .crossdupes: return "Entre Discos"
             }
         }
         var symbol: String {
@@ -82,12 +82,17 @@ struct LargeFilesView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    ScreenHeader(
-                        theme: theme,
-                        title: tab == .large ? "Arquivos Grandes" : "Arquivos Duplicados",
-                        subtitle: tab == .large ? "Os maiores arquivos em caixinhas fáceis de revisar" : "Cópias idênticas — o original fica protegido",
-                        symbol: tab.symbol
-                    )
+                    HStack(alignment: .center, spacing: 12) {
+                        ScreenHeader(
+                            theme: theme,
+                            title: tab == .large ? "Arquivos Grandes" : "Arquivos Duplicados",
+                            subtitle: tab == .large ? "Os maiores arquivos em caixinhas fáceis de revisar" : "Cópias idênticas — o original fica protegido",
+                            symbol: tab.symbol
+                        )
+                        if store.hasScanned && !store.isWorking && ((tab == .large && !store.largeFiles.isEmpty) || (tab == .dupes && !store.groups.isEmpty)) {
+                            AIAskButton(theme: theme, title: "IA: o que apagar?") { AIPrompts.large(store) }
+                        }
+                    }
 
                     // Caixa de controle compacta
                     HStack(spacing: 14) {

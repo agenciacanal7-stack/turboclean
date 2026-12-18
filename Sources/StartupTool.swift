@@ -52,46 +52,58 @@ final class StartupStore: ObservableObject {
     func load() {
         guard !isLoading else { return }
         isLoading = true
+        let homePath = home.path
+        let userDisabledPath = userDisabledDir.path
+        let sysDisabledPath = systemDisabledDir
         Task {
-            var result: [StartupItem] = []
-            result += loginItems()
-            result += agents(in: home.appendingPathComponent("Library/LaunchAgents").path, kind: .userAgent, enabled: true)
-            result += agents(in: userDisabledDir.path, kind: .userAgent, enabled: false)
-            result += agents(in: "/Library/LaunchAgents", kind: .systemAgent, enabled: true)
-            result += agents(in: "/Library/LaunchDaemons", kind: .systemDaemon, enabled: true)
-            result += agents(in: systemDisabledDir + "/LaunchAgents", kind: .systemAgent, enabled: false)
-            result += agents(in: systemDisabledDir + "/LaunchDaemons", kind: .systemDaemon, enabled: false)
-            self.items = result.sorted { a, b in
-                if a.enabled != b.enabled { return a.enabled }
-                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-            }
+            let loaded = await Task.detached(priority: .userInitiated) { () -> [StartupItem] in
+                var result: [StartupItem] = []
+                result += Self.fetchLoginItems()
+                result += Self.scanAgents(in: (homePath as NSString).appendingPathComponent("Library/LaunchAgents"), kind: .userAgent, enabled: true)
+                result += Self.scanAgents(in: userDisabledPath, kind: .userAgent, enabled: false)
+                result += Self.scanAgents(in: "/Library/LaunchAgents", kind: .systemAgent, enabled: true)
+                result += Self.scanAgents(in: "/Library/LaunchDaemons", kind: .systemDaemon, enabled: true)
+                result += Self.scanAgents(in: sysDisabledPath + "/LaunchAgents", kind: .systemAgent, enabled: false)
+                result += Self.scanAgents(in: sysDisabledPath + "/LaunchDaemons", kind: .systemDaemon, enabled: false)
+                return result.sorted { a, b in
+                    if a.enabled != b.enabled { return a.enabled }
+                    return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+                }
+            }.value
+            self.items = loaded
             self.isLoading = false
         }
     }
 
     // MARK: Itens de início (apps que abrem ao entrar)
 
-    private func loginItems() -> [StartupItem] {
-        let script = NSAppleScript(source: "tell application \"System Events\" to get the name of every login item")
-        var error: NSDictionary?
-        guard let output = script?.executeAndReturnError(&error), error == nil else { return [] }
-        var names: [String] = []
-        if output.numberOfItems > 0 {
-            for i in 1...output.numberOfItems {
-                if let n = output.atIndex(i)?.stringValue { names.append(n) }
+    nonisolated private static func fetchLoginItems() -> [StartupItem] {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "tell application \"System Events\" to get the name of every login item"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { return [] }
+            let raw = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !raw.isEmpty else { return [] }
+            let names = raw.components(separatedBy: ", ").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            return names.map {
+                StartupItem(id: "login:" + $0, name: $0, detail: "Abre sozinho quando você liga o Mac", kind: .loginItem, path: nil, enabled: true)
             }
-        } else if let single = output.stringValue, !single.isEmpty {
-            names.append(single)
-        }
-        return names.map {
-            StartupItem(id: "login:" + $0, name: $0, detail: "Abre sozinho quando você liga o Mac", kind: .loginItem, path: nil, enabled: true)
+        } catch {
+            return []
         }
     }
 
     // MARK: Agentes em segundo plano
 
-    private func agents(in dir: String, kind: StartupItem.Kind, enabled: Bool) -> [StartupItem] {
-        guard let files = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
+    nonisolated private static func scanAgents(in dir: String, kind: StartupItem.Kind, enabled: Bool) -> [StartupItem] {
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
         return files.filter { $0.hasSuffix(".plist") && !$0.lowercased().hasPrefix("com.apple.") }.map { file in
             let path = (dir as NSString).appendingPathComponent(file)
             let plist = NSDictionary(contentsOfFile: path)
@@ -105,7 +117,7 @@ final class StartupStore: ObservableObject {
     }
 
     /// "com.google.keystone.agent" + "/Library/Google/.../GoogleSoftwareUpdateAgent.app/..." → "Google Software Update Agent"
-    static func prettyName(label: String, program: String) -> String {
+    nonisolated static func prettyName(label: String, program: String) -> String {
         if let range = program.range(of: ".app/") {
             let appPath = String(program[..<range.lowerBound])
             return (appPath as NSString).lastPathComponent
@@ -120,27 +132,33 @@ final class StartupStore: ObservableObject {
     // MARK: Ligar / desligar
 
     func toggle(_ item: StartupItem) {
-        switch item.kind {
-        case .loginItem:
-            // Remover da lista de início (para voltar: Ajustes do Sistema → Itens de Início).
-            let escaped = item.name.replacingOccurrences(of: "\"", with: "\\\"")
-            let script = NSAppleScript(source: "tell application \"System Events\" to delete login item \"\(escaped)\"")
-            var error: NSDictionary?
-            script?.executeAndReturnError(&error)
-            message = error == nil
-                ? "“\(item.name)” não abre mais sozinho. Para voltar, use Ajustes do Sistema → Geral → Itens de Início."
-                : "Não consegui mudar “\(item.name)”. Permita o TurboClean em Privacidade e Segurança → Automação."
-        case .userAgent:
-            toggleUserAgent(item)
-        case .systemAgent, .systemDaemon:
-            toggleSystemAgent(item)
+        let homeURL = home
+        let disabledDir = userDisabledDir
+        let sysDisabled = systemDisabledDir
+        Task {
+            let msg = await Task.detached(priority: .userInitiated) { () -> String in
+                switch item.kind {
+                case .loginItem:
+                    let escaped = item.name.replacingOccurrences(of: "\"", with: "\\\"")
+                    let status = Self.runTool("/usr/bin/osascript", ["-e", "tell application \"System Events\" to delete login item \"\(escaped)\""])
+                    return status == 0
+                        ? "“\(item.name)” não abre mais sozinho. Para voltar, use Ajustes do Sistema → Geral → Itens de Início."
+                        : "Não consegui mudar “\(item.name)”. Permita o TurboClean em Privacidade e Segurança → Automação."
+                case .userAgent:
+                    return Self.toggleUserAgentSync(item, home: homeURL, userDisabledDir: disabledDir)
+                case .systemAgent, .systemDaemon:
+                    return Self.toggleSystemAgentSync(item, systemDisabledDir: sysDisabled)
+                }
+            }.value
+            self.message = msg
+            SoundFX.shared.play(item.enabled ? .zap : .found)
+            self.load()
         }
-        SoundFX.shared.play(item.enabled ? .zap : .found)
-        load()
     }
 
-    private func toggleUserAgent(_ item: StartupItem) {
-        guard let path = item.path else { return }
+    nonisolated private static func toggleUserAgentSync(_ item: StartupItem, home: URL, userDisabledDir: URL) -> String {
+        guard let path = item.path else { return "" }
+        let fm = FileManager.default
         let uid = getuid()
         let file = (path as NSString).lastPathComponent
         let enabledPath = home.appendingPathComponent("Library/LaunchAgents/\(file)").path
@@ -148,22 +166,22 @@ final class StartupStore: ObservableObject {
         do {
             try fm.createDirectory(at: userDisabledDir, withIntermediateDirectories: true)
             if item.enabled {
-                run("/bin/launchctl", ["bootout", "gui/\(uid)", path])
+                runTool("/bin/launchctl", ["bootout", "gui/\(uid)", path])
                 try fm.moveItem(atPath: path, toPath: disabledPath)
-                message = "“\(item.name)” desligado. Ele não roda mais em segundo plano."
+                return "“\(item.name)” desligado. Ele não roda mais em segundo plano."
             } else {
                 try fm.moveItem(atPath: path, toPath: enabledPath)
-                run("/bin/launchctl", ["bootstrap", "gui/\(uid)", enabledPath])
-                message = "“\(item.name)” ligado de novo."
+                runTool("/bin/launchctl", ["bootstrap", "gui/\(uid)", enabledPath])
+                return "“\(item.name)” ligado de novo."
             }
         } catch {
-            message = "Não consegui mudar “\(item.name)”: \(error.localizedDescription)"
+            return "Não consegui mudar “\(item.name)”: \(error.localizedDescription)"
         }
     }
 
     /// Itens de todos os usuários pedem a senha de administrador do Mac.
-    private func toggleSystemAgent(_ item: StartupItem) {
-        guard let path = item.path else { return }
+    nonisolated private static func toggleSystemAgentSync(_ item: StartupItem, systemDisabledDir: String) -> String {
+        guard let path = item.path else { return "" }
         let sub = item.kind == .systemDaemon ? "LaunchDaemons" : "LaunchAgents"
         let file = (path as NSString).lastPathComponent
         let original = "/Library/\(sub)/\(file)"
@@ -178,20 +196,18 @@ final class StartupStore: ObservableObject {
             shell = "mv \(q(parked)) \(q(original))\(load)"
         }
         let escaped = shell.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        let script = NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")
-        var error: NSDictionary?
-        script?.executeAndReturnError(&error)
-        if error == nil {
-            message = item.enabled
+        let status = runTool("/usr/bin/osascript", ["-e", "do shell script \"\(escaped)\" with administrator privileges"])
+        if status == 0 {
+            return item.enabled
                 ? "“\(item.name)” desligado. Vale reiniciar o Mac para sentir a diferença."
                 : "“\(item.name)” ligado de novo."
         } else {
-            message = "Ficou como estava (senha cancelada ou sem permissão)."
+            return "Ficou como estava (senha cancelada ou sem permissão)."
         }
     }
 
     @discardableResult
-    private func run(_ tool: String, _ args: [String]) -> Int32 {
+    nonisolated private static func runTool(_ tool: String, _ args: [String]) -> Int32 {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args

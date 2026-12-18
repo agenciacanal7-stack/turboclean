@@ -63,54 +63,70 @@ final class WorkshopStore: ObservableObject {
     @Published var done: Set<WorkshopTask> = []
 
     func run(_ task: WorkshopTask, monitorFreeBefore: Int64?) {
-        guard running == nil else { return }
+        Task { _ = await runAsync(task) }
+    }
+
+    @discardableResult
+    func runAsync(_ task: WorkshopTask) async -> Bool {
+        guard running == nil else { return false }
         running = task
         SoundFX.shared.play(.turbo)
         let cmd = task.command
         let admin = task.needsAdmin
         let before = Self.freeSpace()
-        DispatchQueue.global(qos: .userInitiated).async {
-            var ok = true
-            var output = ""
+
+        let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
             if admin {
                 let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-                let source = "do shell script \"\(escaped)\" with administrator privileges"
-                var err: NSDictionary?
-                let result = DispatchQueue.main.sync { NSAppleScript(source: source)?.executeAndReturnError(&err) }
-                if err != nil { ok = false }
-                output = result?.stringValue ?? ""
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                p.arguments = ["-e", "do shell script \"\(escaped)\" with administrator privileges"]
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    return p.terminationStatus == 0
+                } catch {
+                    return false
+                }
             } else {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/bin/sh")
                 p.arguments = ["-c", cmd]
                 p.standardOutput = FileHandle.nullDevice
                 p.standardError = FileHandle.nullDevice
-                do { try p.run(); p.waitUntilExit(); ok = p.terminationStatus == 0 } catch { ok = false }
-            }
-            let after = Self.freeSpace()
-            DispatchQueue.main.async {
-                self.running = nil
-                if ok {
-                    self.done.insert(task)
-                    SoundFX.shared.play(.success)
-                    switch task {
-                    case .snapshots:
-                        let gained = max(0, (after ?? 0) - (before ?? 0))
-                        self.results[task] = gained > 50_000_000 ? "Pronto! +\(formatBytes(gained)) livres." : "Pronto! Cópias locais removidas."
-                    case .ram: self.results[task] = "Memória liberada."
-                    case .dns: self.results[task] = "DNS limpo."
-                    case .openWith: self.results[task] = "Menu “Abrir com” reconstruído. Pode levar 1 minuto."
-                    case .spotlight: self.results[task] = "Reindexando em segundo plano."
-                    case .fonts: self.results[task] = "Cache limpo. Reinicie o Mac."
-                    }
-                    MascotVoice.shared.say("Oficina: \(task.title) concluído.")
-                    _ = output
-                } else {
-                    SoundFX.shared.play(.error)
-                    self.results[task] = "Cancelado ou sem permissão."
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    return p.terminationStatus == 0
+                } catch {
+                    return false
                 }
             }
+        }.value
+
+        let after = Self.freeSpace()
+        self.running = nil
+        if ok {
+            self.done.insert(task)
+            SoundFX.shared.play(.success)
+            switch task {
+            case .snapshots:
+                let gained = max(0, (after ?? 0) - (before ?? 0))
+                self.results[task] = gained > 50_000_000 ? "Pronto! +\(formatBytes(gained)) livres." : "Pronto! Cópias locais removidas."
+            case .ram: self.results[task] = "Memória liberada."
+            case .dns: self.results[task] = "DNS limpo."
+            case .openWith: self.results[task] = "Menu “Abrir com” reconstruído. Pode levar 1 minuto."
+            case .spotlight: self.results[task] = "Reindexando em segundo plano."
+            case .fonts: self.results[task] = "Cache limpo. Reinicie o Mac."
+            }
+            MascotVoice.shared.say("Oficina: \(task.title) concluído.")
+        } else {
+            SoundFX.shared.play(.error)
+            self.results[task] = "Cancelado ou sem permissão."
         }
+        return ok
     }
 
     nonisolated static func freeSpace() -> Int64? {

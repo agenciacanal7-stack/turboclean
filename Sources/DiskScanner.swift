@@ -139,11 +139,16 @@ enum DiskScanner {
                     options: [.skipsPackageDescendants],
                     errorHandler: { _, _ in true }
                 ) else { continue }
+                let skipDirs: Set<String> = [
+                    ".Spotlight-V100", ".fseventsd", ".Trashes", ".DocumentRevisions-V100", ".TemporaryItems",
+                    ".Trash", "node_modules", ".git", ".venv", "venv", "Pods", ".build",
+                    ".ollama", ".cache", ".npm", ".cargo", ".gradle",
+                ]
                 var count = 0
                 for case let fileURL as URL in enumerator {
                     let name = fileURL.lastPathComponent
-                    // Não entra nas pastas internas do sistema do disco nem em ~/Library.
-                    if name == ".Spotlight-V100" || name == ".fseventsd" || name == ".Trashes" || name == ".DocumentRevisions-V100" || name == ".TemporaryItems" || (def.id == "dsstore" && name == "Library") {
+                    // Não entra nas pastas internas do sistema do disco, pastas pesadas de dev nem em ~/Library.
+                    if skipDirs.contains(name) || (def.id == "dsstore" && name == "Library") {
                         enumerator.skipDescendants()
                         continue
                     }
@@ -405,9 +410,20 @@ enum DiskScanner {
         // Mesmo com permissão especial, chaves, preferências, fotos, e-mails e mensagens nunca.
         let neverEver = ["/Library/Keychains", "/Library/Preferences", "/Library/Mail", "/Library/Messages", "/Library/Photos", "/Library/Mobile Documents", "/Documents", "/Desktop", "/Pictures", "/Movies", "/Music"].map { home + $0 }
         if neverEver.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+            let capCutCacheNames: Set<String> = ["Cache", "GPUCache", "Code Cache", "Draft Cache", "videoCache", "Effect Cache"]
             let creativeOK = def.id == "creative" && (
                 (path.hasPrefix(home + "/Pictures/") && name.hasSuffix(" Previews.lrdata") && !name.hasSuffix("Smart Previews.lrdata")) ||
-                (path.hasPrefix(home + "/Movies/") && name == "Render Files" && path.contains(".fcpbundle/"))
+                (path.hasPrefix(home + "/Movies/") && name == "Render Files" && path.contains(".fcpbundle/")) ||
+                path.hasPrefix(home + "/Movies/CacheClip/") ||
+                path.hasPrefix(home + "/Movies/.gallery/") ||
+                (path.hasPrefix(home + "/Movies/CapCut/") && capCutCacheNames.contains(name))
+            )
+            let dsStoreUserFolderOK = isDSStore && (
+                path.hasPrefix(home + "/Documents/") ||
+                path.hasPrefix(home + "/Desktop/") ||
+                path.hasPrefix(home + "/Pictures/") ||
+                path.hasPrefix(home + "/Movies/") ||
+                path.hasPrefix(home + "/Music/")
             )
             let attachmentsOK = def.id == "messageattachments" && (
                 path.hasPrefix(home + "/Library/Messages/Attachments/") ||
@@ -415,7 +431,7 @@ enum DiskScanner {
             )
             let desktopInstallerOK = def.id == "installers" && parent == home + "/Desktop" && ["dmg", "pkg", "mpkg", "iso", "ipsw", "xip"].contains(item.url.pathExtension.lowercased())
             let emptyFolderOK = def.id == "emptyfolders" && (path.hasPrefix(home + "/Desktop/") || path.hasPrefix(home + "/Downloads/")) && (((try? fm.contentsOfDirectory(atPath: path)) ?? ["?"]).filter { $0 != ".DS_Store" }.isEmpty)
-            if !creativeOK && !attachmentsOK && !desktopInstallerOK && !emptyFolderOK { return false }
+            if !creativeOK && !dsStoreUserFolderOK && !attachmentsOK && !desktopInstallerOK && !emptyFolderOK { return false }
         }
 
         // Tem que estar exatamente onde a categoria permite.

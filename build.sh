@@ -12,11 +12,18 @@ echo "▶ Compilando ${APP} ${VERSION}…"
 rm -rf "$BUILD"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
+# Se estiver usando CommandLineTools puro com MacOSX27+ (sem plugin SwiftUIMacros do Xcode.app), usa o MacOSX26.sdk compatível.
+SDK_ARGS=()
+if [ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk" ] && [[ "$(xcode-select -p 2>/dev/null || true)" == *CommandLineTools* ]]; then
+  SDK_ARGS=(-sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk)
+fi
+
 # Universal: roda em Apple Silicon (M1/M2/M3…) e em Macs Intel.
 for ARCH in arm64 x86_64; do
   xcrun swiftc -O -parse-as-library \
+    "${SDK_ARGS[@]}" \
     -target "${ARCH}-apple-macos13.0" \
-    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation -framework Vision -framework PDFKit -framework QuickLookThumbnailing -framework SceneKit -framework IOKit -framework Security \
+    -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation -framework Vision -framework PDFKit -framework QuickLookThumbnailing -framework SceneKit -framework IOKit -framework Security -framework UserNotifications \
     Sources/*.swift \
     -o "$BUILD/$APP-$ARCH"
 done

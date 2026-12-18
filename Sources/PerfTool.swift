@@ -31,59 +31,76 @@ final class Watchdog: ObservableObject {
 
     private func tick() {
         guard enabled else { return }
-        let now = Date().timeIntervalSinceReferenceDate
         let me = ProcessInfo.processInfo.processIdentifier
-        var alive: Set<pid_t> = []
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
-            let pid = app.processIdentifier
-            guard pid != me else { continue }
-            alive.insert(pid)
-            var usage = rusage_info_v4()
-            let ok = withUnsafeMutablePointer(to: &usage) {
-                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
-            }
-            guard ok == 0 else { continue }
-            let ns = UInt64(Double(usage.ri_user_time + usage.ri_system_time) * timebase)
-            let name = app.localizedName ?? "Um app"
+        let tb = timebase
+        let snapshot: [(pid: pid_t, name: String, app: NSRunningApplication)] = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != me }
+            .map { ($0.processIdentifier, $0.localizedName ?? "Um app", $0) }
+        let pids = snapshot.map(\.pid)
 
-            // Processador: acima de 90% por mais de 60 segundos.
-            if let h = hot[pid], now > h.lastTime {
-                let cpu = Double(ns &- h.lastNs) / ((now - h.lastTime) * 1_000_000_000) * 100
-                let since = cpu > 90 ? h.since : now
-                hot[pid] = (since, ns, now)
-                if cpu > 90, now - since > 60 { warn(app, pid: pid, now: now, text: "\(name) está travando o processador (\(Int(cpu))%) há mais de 1 minuto.") }
-            } else {
-                hot[pid] = (now, ns, now)
-            }
-
-            // Memória: cresceu mais de 1,5 GB em 10 minutos e já passa de 3 GB (vazamento).
-            let mem = usage.ri_phys_footprint
-            if let m = memStart[pid] {
-                if now - m.time > 600 {
-                    memStart[pid] = (mem, now)
-                } else if mem > m.bytes + 1_500_000_000, mem > 3_000_000_000 {
-                    warn(app, pid: pid, now: now, text: "\(name) não para de comer memória: já usa \(formatBytes(Int64(mem))).")
-                    memStart[pid] = (mem, now)
+        Task {
+            let sampled = await Task.detached(priority: .utility) { () -> [pid_t: (ns: UInt64, mem: UInt64)] in
+                var out: [pid_t: (UInt64, UInt64)] = [:]
+                for pid in pids {
+                    var usage = rusage_info_v4()
+                    let ok = withUnsafeMutablePointer(to: &usage) {
+                        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+                    }
+                    guard ok == 0 else { continue }
+                    let ns = UInt64(Double(usage.ri_user_time + usage.ri_system_time) * tb)
+                    out[pid] = (ns, usage.ri_phys_footprint)
                 }
-            } else {
-                memStart[pid] = (mem, now)
+                return out
+            }.value
+
+            let now = Date().timeIntervalSinceReferenceDate
+            let alive = Set(pids)
+            for entry in snapshot {
+                guard let s = sampled[entry.pid] else { continue }
+                let pid = entry.pid
+                let name = entry.name
+
+                // Processador: acima de 90% por mais de 60 segundos.
+                if let h = self.hot[pid], now > h.lastTime {
+                    let cpu = Double(s.ns &- h.lastNs) / ((now - h.lastTime) * 1_000_000_000) * 100
+                    let since = cpu > 90 ? h.since : now
+                    self.hot[pid] = (since, s.ns, now)
+                    if cpu > 90, now - since > 60 { self.warn(entry.app, pid: pid, now: now, text: "\(name) está travando o processador (\(Int(cpu))%) há mais de 1 minuto.") }
+                } else {
+                    self.hot[pid] = (now, s.ns, now)
+                }
+
+                // Memória: cresceu mais de 1,5 GB em 10 minutos e já passa de 3 GB (vazamento).
+                let mem = s.mem
+                if let m = self.memStart[pid] {
+                    if now - m.time > 600 {
+                        self.memStart[pid] = (mem, now)
+                    } else if mem > m.bytes + 1_500_000_000, mem > 3_000_000_000 {
+                        self.warn(entry.app, pid: pid, now: now, text: "\(name) não para de comer memória: já usa \(formatBytes(Int64(mem))).")
+                        self.memStart[pid] = (mem, now)
+                    }
+                } else {
+                    self.memStart[pid] = (mem, now)
+                }
             }
+            self.hot = self.hot.filter { alive.contains($0.key) }
+            self.memStart = self.memStart.filter { alive.contains($0.key) }
         }
-        hot = hot.filter { alive.contains($0.key) }
-        memStart = memStart.filter { alive.contains($0.key) }
     }
 
     private func warn(_ app: NSRunningApplication, pid: pid_t, now: TimeInterval, text: String) {
         if let last = warned[pid], now - last < 900 { return }
         warned[pid] = now
         SoundFX.shared.play(.error)
-        HUDCenter.shared.show("VIGIA DE TRAVAMENTO", text + " Quer fechar?", symbol: "exclamationmark.triangle.fill", actionTitle: "Fechar app") {
+        HUDCenter.shared.show("VIGIA DE TRAVAMENTO", text + " Quer fechar?", symbol: "exclamationmark.triangle.fill", actionTitle: "Fechar app", notifySystem: false) {
             if !app.terminate() { app.forceTerminate() }
         }
-        let content = UNMutableNotificationContent()
-        content.title = "TurboClean: app pesado ⚠️"
-        content.body = text + " Abra o TurboClean para fechar."
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "watchdog-\(pid)", content: content, trigger: nil))
+        SystemNotifier.shared.post(
+            id: "watchdog-\(pid)",
+            title: "TurboClean: app pesado ⚠️",
+            body: text + " Clique para abrir o TurboClean e fechar.",
+            section: .monitor
+        )
     }
 }
 
@@ -326,114 +343,6 @@ struct TurboOneButtonView: View {
     }
 }
 
-// MARK: - Modo Cockpit (tela cheia)
-
-struct CockpitView: View {
-    @EnvironmentObject var app: AppState
-    @EnvironmentObject var monitor: MonitorStore
-    @EnvironmentObject var cleaner: CleanerStore
-
-    var body: some View {
-        let theme = app.theme
-        GeometryReader { geo in
-            let big = min(geo.size.width / 3.4, geo.size.height / 2.4)
-            ZStack {
-                Color.black.ignoresSafeArea()
-                HyperspaceView(theme: theme, speed: 0.15 + monitor.cpu / 100).opacity(0.35).ignoresSafeArea()
-                VStack(spacing: 18) {
-                    HStack {
-                        Text("COCKPIT").font(.mono(22, .black)).foregroundColor(theme.primary).neonGlow(theme.primary, radius: 6)
-                        Text("// TURBOCLEAN 3.0").font(.mono(12)).foregroundColor(theme.dim)
-                        Spacer()
-                        Text(Date(), style: .time).font(.mono(16, .bold)).foregroundColor(theme.text)
-                        Button { exit() } label: { Label("SAIR (esc)", systemImage: "xmark") }
-                            .buttonStyle(NeonButtonStyle(color: theme.danger))
-                            .keyboardShortcut(.cancelAction)
-                    }
-                    HStack(spacing: 24) {
-                        dial(theme, "PROCESSADOR", monitor.cpu / 100, "\(Int(monitor.cpu))%", theme.primary, size: big)
-                        dial(theme, "MEMÓRIA", monitor.memoryFraction, formatBytes(monitor.memoryUsed), theme.secondary, size: big)
-                        if let v = app.volumes.first(where: { $0.isRoot }) {
-                            dial(theme, "DISCO", 1 - v.freeFraction, "\(formatBytes(v.free)) livres", theme.accent, size: big)
-                        }
-                    }
-                    HStack(spacing: 16) {
-                        sparkPanel(theme, "CPU", monitor.cpuHistory, theme.primary)
-                        sparkPanel(theme, "RAM", monitor.memHistory, theme.secondary)
-                        sparkPanel(theme, "REDE", monitor.netHistory, theme.accent)
-                    }
-                    .frame(height: max(80, geo.size.height * 0.16))
-                    HStack(spacing: 16) {
-                        ForEach(monitor.apps.prefix(5)) { a in
-                            HStack(spacing: 6) {
-                                if let icon = a.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
-                                Text(a.name).font(.mono(10, .bold)).foregroundColor(theme.text).lineLimit(1)
-                                Text(formatBytes(a.memory)).font(.mono(9)).foregroundColor(theme.dim)
-                            }
-                            .padding(8)
-                            .neonPanel(theme, glow: false)
-                        }
-                    }
-                }
-                .padding(30)
-            }
-        }
-        .onAppear {
-            monitor.start()
-            if let w = NSApp.keyWindow, !w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
-            SoundFX.shared.play(.boot)
-        }
-    }
-
-    private func exit() {
-        if let w = NSApp.keyWindow, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
-        withAnimation { app.showCockpit = false }
-    }
-
-    private func dial(_ theme: Theme, _ title: String, _ value: Double, _ text: String, _ color: Color, size: CGFloat) -> some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Circle().stroke(theme.dim.opacity(0.2), lineWidth: size * 0.07)
-                Circle()
-                    .trim(from: 0, to: max(0.01, min(1, value)))
-                    .stroke(AngularGradient(colors: [color.opacity(0.4), color], center: .center), style: StrokeStyle(lineWidth: size * 0.07, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .neonGlow(color, radius: 10)
-                ForEach(0..<36) { i in
-                    Rectangle().fill(theme.dim.opacity(0.4)).frame(width: 2, height: size * 0.04)
-                        .offset(y: -size * 0.43).rotationEffect(.degrees(Double(i) * 10))
-                }
-                VStack(spacing: 2) {
-                    Text("\(Int(value * 100))").font(.mono(size * 0.22, .black)).foregroundColor(color)
-                    Text(text).font(.mono(max(9, size * 0.05), .bold)).foregroundColor(theme.text).lineLimit(1).minimumScaleFactor(0.5)
-                }
-            }
-            .frame(width: size, height: size)
-            .animation(.easeOut(duration: 0.8), value: value)
-            Text(title).font(.mono(12, .black)).foregroundColor(theme.dim)
-        }
-    }
-
-    private func sparkPanel(_ theme: Theme, _ title: String, _ values: [Double], _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.mono(10, .bold)).foregroundColor(theme.dim)
-            GeometryReader { g in
-                Path { p in
-                    guard values.count > 1 else { return }
-                    for (i, v) in values.enumerated() {
-                        let pt = CGPoint(x: g.size.width * CGFloat(i) / CGFloat(values.count - 1), y: g.size.height * (1 - CGFloat(min(1, max(0, v)))))
-                        if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-                    }
-                }
-                .stroke(color, lineWidth: 2)
-                .neonGlow(color, radius: 4)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity)
-        .neonPanel(theme, color: color, glow: false)
-    }
-}
 
 // MARK: - N10 Modo "Mac novo"
 
@@ -629,25 +538,23 @@ struct MacNovoView: View {
     }
 
     private func runExtras() {
-        if rebuildOpenWith { workshop.run(.openWith, monitorFreeBefore: nil) }
-        let finish = {
+        Task {
+            if emptyTrash {
+                await cleaner.emptyTrashAsync(history: history)
+            }
+            if rebuildOpenWith {
+                await workshop.runAsync(.openWith)
+            }
             if flushDNS {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { workshop.run(.dns, monitorFreeBefore: nil) }
+                await workshop.runAsync(.dns)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                app.refreshVolumes()
-                measure { snap in
-                    after = snap
-                    step = 6
-                    SoundFX.shared.play(.success)
-                    MascotVoice.shared.say("Pronto! Seu Mac está com cara de novo.")
-                }
+            app.refreshVolumes()
+            measure { snap in
+                after = snap
+                step = 6
+                SoundFX.shared.play(.success)
+                MascotVoice.shared.say("Pronto! Seu Mac está com cara de novo.")
             }
-        }
-        if emptyTrash {
-            cleaner.emptyTrash(history: history) { finish() }
-        } else {
-            finish()
         }
     }
 

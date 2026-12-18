@@ -195,6 +195,10 @@ enum CategoryCatalog {
 
         let devCacheNames: Set<String> = [
             "homebrew", "org.swift.swiftpm", "cocoapods", "go-build", "pip", "uv", "yarn", "pnpm",
+            "ms-playwright", "com.apple.dt.xcode",
+        ]
+        let creativeCacheNames: Set<String> = [
+            "adobe", "com.apple.finalcut",
         ]
         let systemCacheNames: Set<String> = [
             "com.apple.quicklook.thumbnailcache", "com.apple.iconservices.store",
@@ -218,7 +222,7 @@ enum CategoryCatalog {
                 symbol: "square.stack.3d.up",
                 sources: [.childrenOf(caches)],
                 keepFolders: true,
-                excludedNames: protectedCacheNames.union(browserTopFolders).union(devCacheNames).union(systemCacheNames),
+                excludedNames: protectedCacheNames.union(browserTopFolders).union(devCacheNames).union(systemCacheNames).union(creativeCacheNames),
                 excludedPrefixes: protectedCachePrefixes
             ),
             CategoryDefinition(
@@ -229,7 +233,7 @@ enum CategoryCatalog {
                 sources: [.containerCaches(containers)],
                 keepFolders: true,
                 allowSensitiveRoots: true,
-                excludedNames: protectedCacheNames.union(["net.whatsapp.whatsapp", "desktop.whatsapp", "ru.keepcoder.telegram"]),
+                excludedNames: protectedCacheNames.union(["net.whatsapp.whatsapp", "desktop.whatsapp", "ru.keepcoder.telegram", "com.apple.imovieapp"]),
                 excludedPrefixes: protectedCachePrefixes
             ),
             CategoryDefinition(
@@ -240,6 +244,7 @@ enum CategoryCatalog {
                 sources: [.foldersNamed(appSupport, names: chromiumCacheFolders, maxDepth: 5)],
                 keepFolders: true,
                 allowSensitiveRoots: true,
+                excludedNames: ["cursor", "claude", "windsurf", "capcut", "whatsapp", "spotify", "steam", "telegram desktop"],
                 excludedPrefixes: ["com.apple.", "mobilesync", "addressbook", "callhistory", "knowledge", "clouddocs", "icloud"]
             ),
             CategoryDefinition(
@@ -332,6 +337,11 @@ enum CategoryCatalog {
                     .itself(library.appendingPathComponent("pnpm/store", isDirectory: true), name: "Store do pnpm", bundleIDs: []),
                     .itself(home.appendingPathComponent(".android/cache", isDirectory: true), name: "Cache do Android", bundleIDs: []),
                     .itself(library.appendingPathComponent("Caches/ms-playwright", isDirectory: true), name: "Navegadores do Playwright (Library)", bundleIDs: []),
+                    .itself(caches.appendingPathComponent("com.apple.dt.Xcode", isDirectory: true), name: "Cache do Xcode", bundleIDs: ["com.apple.dt.xcode"]),
+                    .itself(home.appendingPathComponent(".cache/go-build", isDirectory: true), name: "Cache Go (.cache)", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".cache/yarn", isDirectory: true), name: "Cache Yarn (.cache)", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".cache/typescript", isDirectory: true), name: "Cache do TypeScript", bundleIDs: []),
+                    .itself(home.appendingPathComponent(".cache/node-gyp", isDirectory: true), name: "Cache do node-gyp", bundleIDs: []),
                     .childrenOf(xcode.appendingPathComponent("UserData/Previews", isDirectory: true)),
                     .childrenOf(xcode.appendingPathComponent("DocumentationCache", isDirectory: true)),
                 ],
@@ -424,7 +434,6 @@ enum CategoryCatalog {
                     .childrenOf(library.appendingPathComponent("Caches/com.apple.FinalCut", isDirectory: true)),
                     // Premiere / After Effects / Audition
                     .childrenOf(library.appendingPathComponent("Caches/Adobe", isDirectory: true)),
-                    .childrenOf(library.appendingPathComponent("Application Support/Adobe/Common/Media Cache Files", isDirectory: true)),
                 ],
                 group: .review,
                 personal: true,
@@ -450,7 +459,6 @@ enum CategoryCatalog {
                     .childrenOf(home.appendingPathComponent(".cache/whisper.cpp", isDirectory: true)),
                     .childrenOf(home.appendingPathComponent("Library/Application Support/MacWhisper/models", isDirectory: true)),
                     .childrenOf(home.appendingPathComponent(".cache/comfyui", isDirectory: true)),
-                    .childrenOf(home.appendingPathComponent(".cache/pip", isDirectory: true)),
                     .foldersNamed(appSupport.appendingPathComponent("Cursor", isDirectory: true), names: ["CachedData", "CachedExtensionVSIXs", "Cache", "Code Cache", "GPUCache"], maxDepth: 3),
                     .foldersNamed(appSupport.appendingPathComponent("Claude", isDirectory: true), names: ["Cache", "Code Cache", "GPUCache", "vm_bundles"], maxDepth: 3),
                     .foldersNamed(appSupport.appendingPathComponent("Windsurf", isDirectory: true), names: ["CachedData", "Cache", "Code Cache", "GPUCache"], maxDepth: 3),

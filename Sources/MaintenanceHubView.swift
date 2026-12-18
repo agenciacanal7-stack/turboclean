@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// Central de Manutenção unificada (F6): agrupa Inicialização, Saúde do Disco, Oficina e Modo Mac Novo
+/// Central de Manutenção unificada (F6): agrupa Inicialização, Saúde do Disco, Mapa do Disco, Oficina e Modo Mac Novo
 /// em abas limpas no estilo Arcade Vintage, sem poluir o menu lateral.
 struct MaintenanceHubView: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case startup, diskhealth, workshop, macnovo
+        case startup, diskhealth, diskmap, workshop, macnovo
         var id: String { rawValue }
         var title: String {
             switch self {
             case .startup: return "Inicialização"
             case .diskhealth: return "Saúde do Disco"
+            case .diskmap: return "Mapa do Disco"
             case .workshop: return "Oficina"
             case .macnovo: return "Modo Mac Novo"
             }
@@ -18,6 +19,7 @@ struct MaintenanceHubView: View {
             switch self {
             case .startup: return "power"
             case .diskhealth: return "stethoscope"
+            case .diskmap: return "chart.pie"
             case .workshop: return "wrench.and.screwdriver.fill"
             case .macnovo: return "wand.and.stars"
             }
@@ -37,7 +39,7 @@ struct MaintenanceHubView: View {
                         tab = item
                     } label: {
                         Label(item.title, systemImage: item.symbol)
-                            .font(.mono(12, .bold))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
                     }
                     .buttonStyle(NeonButtonStyle(color: theme.primary, prominent: tab == item))
                 }
@@ -53,6 +55,7 @@ struct MaintenanceHubView: View {
                 switch tab {
                 case .startup: StartupView()
                 case .diskhealth: DiskHealthView()
+                case .diskmap: DiskMapView()
                 case .workshop: WorkshopView()
                 case .macnovo: MacNovoView()
                 }
