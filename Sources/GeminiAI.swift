@@ -140,8 +140,8 @@ final class GeminiAI: ObservableObject {
     private static let base = "https://generativelanguage.googleapis.com/v1beta/models/"
 
     /// Modelos tentados em ordem (o primeiro que responder fica guardado). Se o Google aposentar um, o app pula para o próximo.
-    static let textModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.0-flash"]
-    static let ttsModels = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
+    static let textModels = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
+    static let ttsModels = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
 
     static let systemPrompt = """
     Você é o TURBO, o robô assistente do app TurboClean, que limpa e organiza o Mac Mini M1 do Micael.

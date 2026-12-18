@@ -638,7 +638,7 @@ struct BootView: View {
     @State private var showCartridge = true
 
     private let lines = [
-        "TURBOCLEAN OS v4.0  (C) 2026",
+        "TURBOCLEAN OS v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")  (C) 2026",
         "PROCESSADOR APPLE M1 ............ OK",
         "MEMÓRIA ......................... OK",
         "VERIFICANDO DISCOS .............. OK",
