@@ -131,6 +131,7 @@ final class CleanerStore: ObservableObject {
                 history.add(HistoryEntry(date: Date(), kind: .clean, title: "Snapshots do Time Machine", detail: "Limpeza de snapshots locais", bytes: 0))
             } else {
                 SoundFX.shared.play(.error)
+                self.trashMessage = "Não deu para liberar os snapshots agora. Se a senha foi cancelada, é só tentar de novo."
             }
             self.isThinningSnapshots = false
             self.refreshSnapshots()
@@ -151,7 +152,7 @@ final class CleanerStore: ObservableObject {
         let definitions = CategoryCatalog.all(for: volume)
         let volumeID = volume?.id
         if volume?.isRoot ?? true { refreshSnapshots() } else { localSnapshotsCount = 0 }
-        log("> TURBOCLEAN SCAN v5.3")
+        log("> TURBOCLEAN SCAN v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
         log("> DISCO: \(volume?.name.uppercased() ?? "INTERNO")")
 
         Task {
