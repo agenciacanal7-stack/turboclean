@@ -21,7 +21,7 @@ fi
 # Universal: roda em Apple Silicon (M1/M2/M3…) e em Macs Intel.
 for ARCH in arm64 x86_64; do
   xcrun swiftc -O -parse-as-library \
-    "${SDK_ARGS[@]}" \
+    ${SDK_ARGS[@]+"${SDK_ARGS[@]}"} \
     -target "${ARCH}-apple-macos13.0" \
     -framework SwiftUI -framework AppKit -framework CryptoKit -framework AVFoundation -framework Vision -framework PDFKit -framework QuickLookThumbnailing -framework SceneKit -framework IOKit -framework Security -framework UserNotifications \
     Sources/*.swift \
